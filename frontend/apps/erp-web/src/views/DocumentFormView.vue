@@ -243,11 +243,11 @@ onMounted(() => {
             <option value="">请选择</option><option v-for="option in field.options ?? []" :key="option" :value="option">{{ option }}</option>
           </select>
         </ZFormField>
-        <ZFormField v-else-if="field.type === 'text'" :label="field.label || field.name" :field-id="'doc-' + field.name" :required="field.required" orientation="horizontal">
+        <ZFormField v-else-if="field.type === 'text'" class="col-span-2 max-[760px]:col-span-1" :label="field.label || field.name" :field-id="'doc-' + field.name" :required="field.required" orientation="horizontal">
           <textarea :id="'doc-' + field.name" :value="String(document[field.name] ?? '')" @input="setValue(field.name, ($event.target as HTMLTextAreaElement).value)" :disabled="busy || field.readOnly || docstatus !== 0"
             class="min-h-24 w-full rounded-ztx-sm border border-ztx-border bg-ztx-surface px-2.5 py-2 text-ztx-body" />
         </ZFormField>
-        <ZFormField v-else-if="field.type === 'json'" :label="field.label || field.name" :field-id="'doc-' + field.name" orientation="horizontal">
+        <ZFormField v-else-if="field.type === 'json'" class="col-span-2 max-[760px]:col-span-1" :label="field.label || field.name" :field-id="'doc-' + field.name" orientation="horizontal">
           <textarea :id="'doc-' + field.name" v-model="jsonText[field.name]" :disabled="busy || field.readOnly || docstatus !== 0"
             class="min-h-28 w-full rounded-ztx-sm border border-ztx-border bg-ztx-surface px-2.5 py-2 font-mono text-ztx-caption" />
         </ZFormField>
