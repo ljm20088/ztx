@@ -337,7 +337,9 @@ test('折叠导航下二级与三级弹窗左右分离', async ({ page }) => {
   await page.getByRole('button', { name: '管理中心', exact: true }).click()
 
   // When 打开二级菜单“低代码开发”
-  await page.getByRole('button', { name: '低代码开发', exact: true }).click()
+  const category = page.getByRole('button', { name: '低代码开发', exact: true })
+  if (await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches)) await category.click()
+  else await category.hover()
   const feature = page.locator('.feature-flyout')
   await expect(feature).toBeVisible()
 

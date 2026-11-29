@@ -119,7 +119,7 @@ test('元数据驱动列表可分页并打开动态单据表单', async ({ page 
   await expect(page.getByText('PurchaseOrder', { exact: true })).toHaveCount(0)
   await page.getByPlaceholder('搜索列表字段').fill('华东轴承')
   await page.getByPlaceholder('搜索列表字段').press('Enter')
-  await page.getByRole('button', { name: '新建' }).click()
+  await page.getByRole('button', { name: '新建', exact: true }).click()
   await expect(page.getByRole('heading', { name: '基本信息' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'PurchaseOrder' })).toHaveCount(0)
   await page.getByLabel('供应商').fill('华东轴承')
