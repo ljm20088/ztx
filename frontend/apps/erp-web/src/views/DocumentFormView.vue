@@ -106,9 +106,6 @@ async function load() {
         jsonText[field.name] = JSON.stringify(document[field.name] ?? {}, null, 2)
       }
     }
-    // 使用请求发起时捕获的路径更新标题，绝不使用异步返回时可能已变化的 route.path。
-    const recordLabel = requestedDocumentId ? requestedDocumentId.slice(0, 8) : '新建'
-    workspace.updateTabTitle(requestPath, `元数据单据 · ${requestedDoctype} · ${recordLabel}`)
     if (route.query.saved === '1') message.value = '单据已保存'
     savedSnapshot.value = currentSnapshot.value
   } catch (cause) {
