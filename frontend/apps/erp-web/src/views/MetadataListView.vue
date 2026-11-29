@@ -148,7 +148,7 @@ onActivated(() => { void load() })
           @click="router.push('/developer/documents/' + encodeURIComponent(doctype))">
           <Plus :size="17" />
         </ZIconButton>
-        <ZIconButton v-if="selectedRows.length" :label="'批量导出 ' + selectedRows.length + ' 条'" :disabled="busy" @click="exportRows(selectedRows, 'selected')">
+        <ZIconButton v-if="selectedRows.length" :label="'批量导出 (' + selectedRows.length + ')'" :disabled="busy" @click="exportRows(selectedRows, 'selected')">
           <Download :size="16" />
         </ZIconButton>
         <ZIconButton label="导出当前页" :disabled="busy || !rows.length" @click="exportRows(rows, 'page')">
