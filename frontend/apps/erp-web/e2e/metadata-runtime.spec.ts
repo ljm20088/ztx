@@ -136,7 +136,8 @@ test('元数据驱动列表可分页并打开动态单据表单', async ({ page 
   expect(new Set(documentTabLabels).size).toBe(documentTabLabels.length)
   const formTabCountBeforeSave = await formTabs.locator('button.workspace-tab').filter({ hasText: '元数据单据' }).count()
   await page.getByRole('button', { name: '保存', exact: true }).click()
-  await expect(formTabs.locator('button.workspace-tab').filter({ hasText: '元数据单据' })).toHaveCount(formTabCountBeforeSave)
+  // 本测试创建接口返回了已打开记录的同一 ID；临时新建 Tab 应合并到已有记录 Tab，而不是保留重复项。
+  await expect(formTabs.locator('button.workspace-tab').filter({ hasText: '元数据单据' })).toHaveCount(formTabCountBeforeSave - 1)
 
   // Then 单据保存成功，且可以执行提交生命周期动作
   await expect(page.getByText('单据已保存')).toBeVisible()
