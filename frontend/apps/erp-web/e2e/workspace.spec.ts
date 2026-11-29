@@ -426,6 +426,8 @@ test('表单未保存保护与工作区视图实例恢复', async ({ page }) => 
   await page.locator('#doc-code').fill('PO-EDITED')
   const tabs = page.getByRole('navigation', { name: '工作区标签' })
   page.once('dialog', dialog => dialog.dismiss())
+  // 移动端标签栏是独立横向滚动区，先将目标标签滚入可视区域再执行真实点击。
+  await tabs.evaluate(element => { element.scrollLeft = 0 })
   await tabs.getByRole('button', { name: /工作台/ }).click()
   await expect(page).toHaveURL('/developer/documents/PurchaseOrder/' + documentId)
   await expect(tabs.locator('button.workspace-tab[aria-current="page"]')).toContainText('元数据单据')
@@ -436,6 +438,7 @@ test('表单未保存保护与工作区视图实例恢复', async ({ page }) => 
 
   // When 用户再次切换并明确确认放弃修改
   page.once('dialog', dialog => dialog.accept())
+  await tabs.evaluate(element => { element.scrollLeft = 0 })
   await tabs.getByRole('button', { name: /工作台/ }).click()
   await expect(page).toHaveURL(/\/workspace$/)
   await expect(tabs.getByLabel('未保存修改')).toHaveCount(0)
