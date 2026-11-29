@@ -23,7 +23,7 @@ const message = ref('')
 const savedSnapshot = ref('')
 const currentSnapshot = computed(() => JSON.stringify({ document, jsonText }))
 const isDirty = computed(() => savedSnapshot.value !== '' && savedSnapshot.value !== currentSnapshot.value)
-watch(isDirty, dirty => workspace.setDirty(route.fullPath, dirty), { immediate: true })
+watch(isDirty, dirty => workspace.setDirty(route.path, dirty), { immediate: true })
 
 function restoreSnapshot() {
   if (!savedSnapshot.value) return
@@ -39,7 +39,7 @@ onBeforeRouteLeave(() => {
   if (!isDirty.value) return true
   if (!window.confirm('当前单据有未保存的修改，确定放弃这些修改吗？')) return false
   restoreSnapshot()
-  workspace.setDirty(route.fullPath, false)
+  workspace.setDirty(route.path, false)
   return true
 })
 const doctype = computed(() => String(route.params.doctype ?? ''))
@@ -97,7 +97,7 @@ async function load() {
     }
     // 每次路由加载后更新当前 Tab 标题；DocType 与记录标识共同避免多个单据显示同名。
     const recordLabel = documentId.value ? documentId.value.slice(0, 8) : '新建'
-    workspace.updateTabTitle(route.fullPath, `元数据单据 · ${doctype.value} · ${recordLabel}`)
+    workspace.updateTabTitle(route.path, `元数据单据 · ${doctype.value} · ${recordLabel}`)
     if (route.query.saved === '1') message.value = '单据已保存'
     savedSnapshot.value = currentSnapshot.value
   } catch (cause) {
@@ -174,7 +174,7 @@ async function save() {
         path: '/developer/documents/' + encodeURIComponent(doctype.value) + '/' + encodeURIComponent(String(result.id)),
         query: { saved: '1' },
       }
-      workspace.replaceTabPath(route.fullPath, router.resolve(target).fullPath)
+      workspace.replaceTabPath(route.path, router.resolve(target).path)
       await router.replace(target)
     }
   } catch (cause) {
