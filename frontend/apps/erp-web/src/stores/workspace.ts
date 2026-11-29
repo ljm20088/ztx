@@ -38,6 +38,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
   }
 
+  function updateTabTitle(path: string, title: string) {
+    const tab = tabs.value.find(item => item.path === path)
+    if (tab) tab.title = title
+  }
+
   function setDirty(path: string, dirty: boolean) {
     const tab = tabs.value.find(item => item.path === path)
     if (tab) tab.dirty = dirty
@@ -63,5 +68,5 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
   }
 
-  return { mode, tabs, activePath, setMode, openTab, activateTab, setDirty, replaceTabPath, closeTab }
+  return { mode, tabs, activePath, setMode, openTab, activateTab, updateTabTitle, setDirty, replaceTabPath, closeTab }
 })
