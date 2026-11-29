@@ -95,6 +95,9 @@ async function load() {
         jsonText[field.name] = JSON.stringify(document[field.name] ?? {}, null, 2)
       }
     }
+    // 每次路由加载后更新当前 Tab 标题；DocType 与记录标识共同避免多个单据显示同名。
+    const recordLabel = documentId.value ? documentId.value.slice(0, 8) : '新建'
+    workspace.updateTabTitle(route.fullPath, `元数据单据 · ${doctype.value} · ${recordLabel}`)
     if (route.query.saved === '1') message.value = '单据已保存'
     savedSnapshot.value = currentSnapshot.value
   } catch (cause) {
