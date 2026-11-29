@@ -28,9 +28,13 @@ watch(()=>route.fullPath,()=>{
  activeModuleId.value=modules[0]?.id??''
  openCategoryId.value=modules[0]?.categories[0]?.id??null
  const feature=findFeature(path)
+ // Tab 标题由路由壳层同步决定；异步表单请求不再修改工作区标签元数据。
+ const title=route.name==='metadata-document'
+  ? `元数据单据 · ${String(route.params.doctype??'')} · ${route.params.id?String(route.params.id).slice(0,8):'新建'}`
+  : feature?.label??String(route.meta.title??'功能页面')
  workspace.openTab({
   path,
-  title:feature?.label??String(route.meta.title??'功能页面'),
+  title,
   closable:route.meta.closable!==false,
  })
  flyoutOpen.value=false
