@@ -182,3 +182,58 @@ test('无 DocType 读取权限时列表展示服务端拒绝结果且不泄露�
   await expect(page.getByRole('alert')).toContainText('当前用户没有可读取的列表字段')
   await expect(page.getByText('SENSITIVE-VALUE')).toHaveCount(0)
 })
+
+test('切回列表后迟到的表单元数据响应不能改写列表 Tab 标题', async ({ page }) => {
+  // Given 用户已登录，列表元数据立即返回，但新建表单的元数据请求被人为延迟。
+  await page.route('**/api/v1/tenant/auth/me', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ id: 'tenant-admin', username: 'admin', role: 'TENANT_ADMIN' }),
+  }))
+  let metadataCalls = 0
+  let releaseFormMetadata!: () => void
+  let signalFormMetadataStarted!: () => void
+  let signalFormMetadataFinished!: () => void
+  const formMetadataGate = new Promise<void>(resolve => { releaseFormMetadata = resolve })
+  const formMetadataStarted = new Promise<void>(resolve => { signalFormMetadataStarted = resolve })
+  const formMetadataFinished = new Promise<void>(resolve => { signalFormMetadataFinished = resolve })
+  const definition = {
+    doctype: 'DelayedRecord',
+    scope: 'TENANT' as const,
+    table: { schema: 'test', name: 'delayed_record' },
+    fields: [{ name: 'title', label: '标题', type: 'string' }],
+    list: { columns: ['title'], filters: [], sort: [], search: ['title'] },
+    permissions: { read: ['TENANT_ADMIN'], create: ['TENANT_ADMIN'] },
+  }
+  await page.route('**/api/v1/tenant/runtime/doctypes/DelayedRecord', async route => {
+    metadataCalls += 1
+    if (metadataCalls === 2) {
+      signalFormMetadataStarted()
+      await formMetadataGate
+    }
+    await route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ doctype: 'DelayedRecord', definition }),
+    })
+    if (metadataCalls === 2) signalFormMetadataFinished()
+  })
+  await page.route('**/api/v1/tenant/query/DelayedRecord', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ items: [], total: 0, page: 1, pageSize: 20 }),
+  }))
+
+  // When 用户先打开列表，再打开新建表单，Then 表单元数据请求处于等待状态。
+  await page.goto('/developer/lists/DelayedRecord')
+  const tabs = page.getByRole('navigation', { name: '工作区标签' })
+  const listTab = tabs.locator('button.workspace-tab').filter({ hasText: '元数据列表' })
+  await expect(listTab).toHaveCount(1)
+  await page.getByRole('button', { name: '新建', exact: true }).click()
+  await formMetadataStarted
+
+  // When 用户在请求返回前切回列表，Then 迟到的表单响应不得修改列表 Tab 标题。
+  await listTab.click()
+  await expect(page.getByPlaceholder('搜索列表字段')).toBeVisible()
+  releaseFormMetadata()
+  await formMetadataFinished
+  await expect(listTab).toContainText('元数据列表')
+  await expect(listTab).not.toContainText('元数据单据')
+})
