@@ -17,6 +17,7 @@ const definition = ref<Definition | null>(null)
 const document = reactive<DocumentData>({})
 const jsonText = reactive<Record<string, string>>({})
 const loadedDeferredFields = ref<Set<string>>(new Set())
+const loadingDeferredFields = ref<Set<string>>(new Set())
 const busy = ref(false)
 const error = ref('')
 const message = ref('')
@@ -65,6 +66,7 @@ async function request<T>(path: string, method = 'GET', payload?: unknown): Prom
 
 function initializeDefaults() {
   loadedDeferredFields.value.clear()
+  loadingDeferredFields.value.clear()
   for (const field of fields.value) {
     if (documentId.value && field.loadOnDemand) {
       delete document[field.name]
@@ -90,6 +92,7 @@ async function load() {
   error.value = ''
   try {
     loadedDeferredFields.value.clear()
+    loadingDeferredFields.value.clear()
     const meta = await request<{ definition: Definition }>(
       '/api/v1/tenant/runtime/doctypes/' + encodeURIComponent(requestedDoctype),
     )
@@ -118,23 +121,41 @@ async function load() {
 }
 
 async function loadDeferredField(field: Field) {
-  if (!documentId.value || loadedDeferredFields.value.has(field.name)) return
-  const wasDirty = isDirty.value
+  const generation = loadGeneration
+  const requestPath = route.path
+  const requestedDoctype = doctype.value
+  const requestedDocumentId = documentId.value
+  if (!requestedDocumentId || loadedDeferredFields.value.has(field.name) || loadingDeferredFields.value.has(field.name)) return
+
+  const isCurrentRequest = () =>
+    generation === loadGeneration &&
+    route.path === requestPath &&
+    doctype.value === requestedDoctype &&
+    documentId.value === requestedDocumentId
+
+  loadingDeferredFields.value = new Set([...loadingDeferredFields.value, field.name])
   busy.value = true
   error.value = ''
   try {
     const result = await request<{ value: unknown }>(
-      '/api/v1/tenant/documents/' + encodeURIComponent(doctype.value) + '/' +
-      encodeURIComponent(documentId.value) + '/fields/' + encodeURIComponent(field.name),
+      '/api/v1/tenant/documents/' + encodeURIComponent(requestedDoctype) + '/' +
+      encodeURIComponent(requestedDocumentId) + '/fields/' + encodeURIComponent(field.name),
     )
+    if (!isCurrentRequest()) return
     document[field.name] = result.value
     if (field.type === 'json') jsonText[field.name] = JSON.stringify(result.value ?? {}, null, 2)
     loadedDeferredFields.value = new Set([...loadedDeferredFields.value, field.name])
-    if (!wasDirty) savedSnapshot.value = currentSnapshot.value
+    // 等待期间若用户编辑了其他字段，不能通过延迟字段响应重置未保存状态。
+    if (!isDirty.value) savedSnapshot.value = currentSnapshot.value
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '加载字段失败'
+    if (isCurrentRequest()) error.value = cause instanceof Error ? cause.message : '加载字段失败'
   } finally {
-    busy.value = false
+    if (isCurrentRequest()) {
+      const next = new Set(loadingDeferredFields.value)
+      next.delete(field.name)
+      loadingDeferredFields.value = next
+      busy.value = false
+    }
   }
 }
 

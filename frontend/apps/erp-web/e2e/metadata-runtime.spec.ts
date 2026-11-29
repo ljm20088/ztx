@@ -238,3 +238,91 @@ test('切回列表后迟到的表单元数据响应不能改写列表 Tab 标题
   await expect(listTab).toContainText('元数据列表')
   await expect(listTab).not.toContainText('元数据单据')
 })
+
+
+test('延迟字段响应不能覆盖切换后的另一张单据', async ({ page }) => {
+  const firstId = '00000000-0000-0000-0000-000000000101'
+  const secondId = '00000000-0000-0000-0000-000000000102'
+  const definition = {
+    doctype: 'DeferredRecord',
+    scope: 'TENANT' as const,
+    table: { schema: 'test', name: 'deferred_record' },
+    fields: [
+      { name: 'title', label: '标题', type: 'string' },
+      { name: 'payload', label: '附件内容', type: 'json', loadOnDemand: true },
+    ],
+    list: { columns: ['title'], filters: [], sort: [], search: ['title'] },
+    form: { fields: ['title', 'payload'] },
+    permissions: { read: ['TENANT_ADMIN'], create: ['TENANT_ADMIN'], update: ['TENANT_ADMIN'] },
+  }
+  await page.route('**/api/v1/tenant/auth/me', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ id: 'tenant-admin', username: 'admin', role: 'TENANT_ADMIN' }),
+  }))
+  await page.route('**/api/v1/tenant/runtime/doctypes/DeferredRecord', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ doctype: 'DeferredRecord', definition }),
+  }))
+  await page.route('**/api/v1/tenant/query/DeferredRecord', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({
+      items: [
+        { id: firstId, title: '第一张单据' },
+        { id: secondId, title: '第二张单据' },
+      ],
+      total: 2, page: 1, pageSize: 20,
+    }),
+  }))
+  const firstDocument = { id: firstId, version: 1, title: '第一张单据', docstatus: 0 }
+  const secondDocument = { id: secondId, version: 1, title: '第二张单据', docstatus: 0 }
+  let releaseDeferredField!: () => void
+  let signalDeferredFieldStarted!: () => void
+  const deferredFieldGate = new Promise<void>(resolve => { releaseDeferredField = resolve })
+  const deferredFieldStarted = new Promise<void>(resolve => { signalDeferredFieldStarted = resolve })
+  let releaseSecondDocument!: () => void
+  let signalSecondDocumentStarted!: () => void
+  const secondDocumentGate = new Promise<void>(resolve => { releaseSecondDocument = resolve })
+  const secondDocumentStarted = new Promise<void>(resolve => { signalSecondDocumentStarted = resolve })
+  await page.route(`**/api/v1/tenant/documents/DeferredRecord/${firstId}/fields/payload`, async route => {
+    signalDeferredFieldStarted()
+    await deferredFieldGate
+    await route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ field: 'payload', value: { content: 'FIRST-DOCUMENT-SECRET' } }),
+    })
+  })
+  await page.route(`**/api/v1/tenant/documents/DeferredRecord/${firstId}`, route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify(firstDocument),
+  }))
+  await page.route(`**/api/v1/tenant/documents/DeferredRecord/${secondId}`, async route => {
+    signalSecondDocumentStarted()
+    await secondDocumentGate
+    await route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify(secondDocument),
+    })
+  })
+
+  await page.goto('/developer/lists/DeferredRecord')
+  await page.getByRole('row').filter({ has: page.getByRole('cell', { name: '第一张单据', exact: true }) }).dblclick()
+  await expect(page.getByLabel('标题')).toHaveValue('第一张单据')
+  await page.getByRole('button', { name: '按需加载' }).click()
+  await deferredFieldStarted
+
+  const tabs = page.getByRole('navigation', { name: '工作区标签' })
+  await tabs.locator('button.workspace-tab').filter({ hasText: '元数据列表' }).click()
+  await page.getByRole('row').filter({ has: page.getByRole('cell', { name: '第二张单据', exact: true }) }).dblclick()
+  await secondDocumentStarted
+  await expect(page.getByLabel('标题')).toBeDisabled()
+
+  // 第二张单据仍在加载时释放旧请求，旧请求的 finally 不得提前清除新页面 busy 状态。
+  const deferredResponse = page.waitForResponse(response => response.url().includes(`/documents/DeferredRecord/${firstId}/fields/payload`))
+  releaseDeferredField()
+  await deferredResponse
+  await expect(page.getByLabel('标题')).toBeDisabled()
+
+  releaseSecondDocument()
+  await expect(page.getByLabel('标题')).toHaveValue('第二张单据')
+  await expect(page.locator('#doc-payload')).toHaveCount(0)
+  await expect(page.getByLabel('标题')).toBeEnabled()
+  await expect(tabs.locator('button.workspace-tab').filter({ hasText: '元数据列表' })).toContainText('元数据列表')
+})
