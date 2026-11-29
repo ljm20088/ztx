@@ -74,16 +74,16 @@ async function submit() {
         <h1 class="my-2 text-ztx-page-title text-ztx-text">{{ mode === 'login' ? '平台管理员登录' : '创建平台管理员' }}</h1>
       </div>
       <form v-if="mode === 'login' || canInitialize" data-testid="platform-auth-form" class="flex flex-col gap-[15px]" @submit.prevent="submit">
-        <ZFormField label="用户名" field-id="platform-username" required>
+        <ZFormField orientation="vertical" label="用户名" field-id="platform-username" required>
           <ZInput id="platform-username" v-model="username" autocomplete="username" required minlength="3" maxlength="80" placeholder="请输入平台管理员用户名" />
         </ZFormField>
-        <ZFormField label="密码" field-id="platform-password" required>
+        <ZFormField orientation="vertical" label="密码" field-id="platform-password" required>
           <ZInput id="platform-password" v-model="password" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" type="password" required minlength="8" placeholder="至少 8 位，包含字母和数字" />
         </ZFormField>
-        <ZFormField v-if="mode === 'initialize'" label="确认密码" field-id="confirm-password" required>
+        <ZFormField orientation="vertical" v-if="mode === 'initialize'" label="确认密码" field-id="confirm-password" required>
           <ZInput id="confirm-password" v-model="confirmPassword" autocomplete="new-password" type="password" required minlength="8" placeholder="请再次输入密码" />
         </ZFormField>
-        <ZFormField v-if="mode === 'login' && mfaEnabled" label="动态验证码" field-id="totp">
+        <ZFormField orientation="vertical" v-if="mode === 'login' && mfaEnabled" label="动态验证码" field-id="totp">
           <ZInput id="totp" v-model="totp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位验证码" />
         </ZFormField>
         <ZAlert v-if="error" tone="error" role="alert">{{ error }}</ZAlert>

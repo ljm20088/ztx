@@ -87,11 +87,11 @@ test('元数据驱动列表可分页并打开动态单据表单', async ({ page 
   // When 用户双击列表记录或用键盘 Enter 激活行，Then 打开独立编辑表单 Tab。
   await page.getByRole('row').filter({ has: page.getByRole('cell', { name: '华东轴承', exact: true }) }).dblclick()
   await expect(page.getByLabel('供应商')).toHaveValue('华东轴承')
-  // 桌面表单采用三列信息布局，窄屏由表单网格自动收敛为单列。
-  const formGrid = page.locator('section').filter({ has: page.getByRole('heading', { name: '基本信息' }) }).locator('.grid.grid-cols-3').first()
+  // 桌面表单采用四列信息布局，窄屏由表单网格自动收敛为单列。
+  const formGrid = page.locator('section').filter({ has: page.getByRole('heading', { name: '基本信息' }) }).locator('.grid.grid-cols-4').first()
   if ((page.viewportSize()?.width ?? 1280) > 760) {
     const columnCount = await formGrid.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').length)
-    expect(columnCount).toBe(3)
+    expect(columnCount).toBe(4)
   }
   // 桌面表单字段标签与输入控件左右排列；窄屏由组件自动切换为上下排列。
   const supplierLabel = await page.getByText('供应商', { exact: true }).first().boundingBox()
