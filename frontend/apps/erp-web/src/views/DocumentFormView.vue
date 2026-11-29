@@ -217,15 +217,15 @@ onMounted(() => {
     <ZAlert v-if="error" tone="error" role="alert">{{ error }}</ZAlert>
     <ZAlert v-if="message" tone="success">{{ message }}</ZAlert>
 
-    <div class="grid grid-cols-2 gap-x-4 gap-y-3 rounded-ztx-md border border-ztx-border bg-ztx-surface p-4 max-[760px]:grid-cols-1">
-      <div class="col-span-2 flex items-center justify-between border-b border-ztx-border pb-2 max-[760px]:col-span-1">
+    <div class="grid grid-cols-3 gap-x-4 gap-y-3 rounded-ztx-md border border-ztx-border bg-ztx-surface p-4 max-[760px]:grid-cols-1">
+      <div class="col-span-3 flex items-center justify-between border-b border-ztx-border pb-2 max-[760px]:col-span-1">
         <h2 class="m-0 text-ztx-section-title font-semibold">基本信息</h2>
         <span class="text-ztx-caption text-ztx-muted">
           {{ docstatus === 0 ? '草稿' : docstatus === 1 ? '已提交' : docstatus === 2 ? '已撤销' : '已作废' }}
         </span>
       </div>
       <template v-for="field in fields" :key="field.name">
-        <div v-if="field.loadOnDemand && documentId && !loadedDeferredFields.has(field.name)" class="col-span-2 flex items-center justify-between gap-3 rounded-ztx-sm border border-ztx-border border-dashed bg-ztx-surface-raised px-3 py-3 max-[760px]:col-span-1">
+        <div v-if="field.loadOnDemand && documentId && !loadedDeferredFields.has(field.name)" class="col-span-3 flex items-center justify-between gap-3 rounded-ztx-sm border border-ztx-border border-dashed bg-ztx-surface-raised px-3 py-3 max-[760px]:col-span-1">
           <span class="text-ztx-caption text-ztx-muted">{{ field.label || field.name }} · 大字段尚未加载</span>
           <ZButton size="sm" variant="secondary" :disabled="busy" @click="loadDeferredField(field)">按需加载</ZButton>
         </div>
@@ -257,7 +257,7 @@ onMounted(() => {
             是
           </label>
         </ZFormField>
-        <div v-else class="col-span-2 rounded-ztx-sm border border-ztx-border p-3 max-[760px]:col-span-1">
+        <div v-else class="col-span-3 rounded-ztx-sm border border-ztx-border p-3 max-[760px]:col-span-1">
           <div class="mb-2 flex items-center justify-between">
             <h2 class="m-0 text-ztx-section-title font-semibold">{{ field.label || field.name }}</h2>
             <ZButton size="sm" variant="secondary" :disabled="busy || field.readOnly || docstatus !== 0" @click="addDetailRow(field)">添加明细</ZButton>
