@@ -56,6 +56,15 @@ test('元数据驱动列表可分页并打开动态单据表单', async ({ page 
   await page.goto('/developer/lists/PurchaseOrder')
   await expect(page.getByText('华东轴承')).toBeVisible()
   await expect(page.getByText('共 21 条')).toBeVisible()
+  await expect(page.getByRole('button', { name: '导出当前页' })).toBeEnabled()
+  const pageExport = page.waitForEvent('download')
+  await page.getByRole('button', { name: '导出当前页' }).click()
+  expect((await pageExport).suggestedFilename()).toBe('PurchaseOrder-page.csv')
+  await page.getByRole('checkbox', { name: '选择第 1 行' }).check()
+  await expect(page.getByRole('button', { name: '批量导出 (1)' })).toBeVisible()
+  const selectedExport = page.waitForEvent('download')
+  await page.getByRole('button', { name: '批量导出 (1)' }).click()
+  expect((await selectedExport).suggestedFilename()).toBe('PurchaseOrder-selected.csv')
   if (testInfo.project.name === 'chromium') await page.screenshot({ path: 'artifacts/frontend-visual-captures/metadata-list-desktop.png', fullPage: true })
 
   // Given 用户调整排序并切换到第二页，When 打开记录再返回，Then 排序和分页状态保持。

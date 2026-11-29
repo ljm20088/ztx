@@ -21,8 +21,10 @@ const sortDirection = ref<'asc' | 'desc'>('asc')
 const busy = ref(false)
 const error = ref('')
 const selectedCount = ref(0)
+const selectedRows = ref<Row[]>([])
 const filtersOpen = ref(false)
 const sortOpen = ref(false)
+const moreOpen = ref(false)
 const doctype = computed(() => String(route.params.doctype ?? ''))
 
 const visibleFields = computed(() => {
@@ -94,6 +96,34 @@ function openDocument(row: Row) {
   if (!row.id) return
   void router.push('/developer/documents/' + encodeURIComponent(doctype.value) + '/' + encodeURIComponent(row.id))
 }
+
+function exportRows(source: Row[], scope: 'selected' | 'page') {
+  if (!source.length) return
+  const fields = visibleFields.value
+  const escapeCell = (value: unknown) => {
+    let cell = value == null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value)
+    if (/^[=+@\\-\\t\\r]/.test(cell)) cell = "'" + cell
+    return '"' + cell.replace(/"/g, '""') + '"'
+  }
+  const lines = [
+    fields.map(field => escapeCell(field.label || field.name)).join(','),
+    ...source.map(row => fields.map(field => escapeCell(row[field.name])).join(',')),
+  ]
+  const blob = new Blob(['\\uFEFF' + lines.join('\\r\\n')], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = doctype.value + '-' + scope + '.csv'
+  document.body.append(anchor)
+  anchor.click()
+  anchor.remove()
+  URL.revokeObjectURL(url)
+}
+
+function clearSelection() {
+  selectedRows.value = []
+  selectedCount.value = 0
+}
 watch(doctype, () => { page.value = 1; void load() })
 // Given 列表 Tab 从表单重新激活，When 页面恢复，Then 保留本地筛选/排序/分页状态并刷新最新查询结果。
 onActivated(() => { void load() })
@@ -103,10 +133,18 @@ onActivated(() => { void load() })
   <section class="mx-auto flex w-full max-w-[1440px] flex-col gap-3 text-ztx-text">
     <header class="flex flex-wrap items-center justify-between gap-2">
       <span class="text-ztx-caption font-semibold text-ztx-text">{{ doctype }}</span>
-      <div class="ml-auto flex flex-wrap items-center gap-1.5">
+      <div class="ml-auto flex flex-wrap items-center justify-end gap-1.5">
         <ZButton variant="secondary" size="sm" :disabled="busy" @click="filtersOpen = !filtersOpen">筛选</ZButton>
         <ZButton variant="secondary" size="sm" :disabled="busy" @click="sortOpen = !sortOpen">排序</ZButton>
-        <ZButton variant="secondary" size="sm" :disabled="busy" @click="load">刷新</ZButton>
+        <ZButton v-if="selectedRows.length" variant="secondary" size="sm" :disabled="busy" @click="exportRows(selectedRows, 'selected')">批量导出 ({{ selectedRows.length }})</ZButton>
+        <ZButton variant="secondary" size="sm" :disabled="busy || !rows.length" @click="exportRows(rows, 'page')">导出当前页</ZButton>
+        <div class="relative">
+          <ZButton variant="secondary" size="sm" :disabled="busy" :aria-expanded="moreOpen" @click="moreOpen = !moreOpen">更多</ZButton>
+          <div v-if="moreOpen" class="absolute right-0 top-full z-20 mt-1 min-w-32 rounded-ztx-md border border-ztx-border bg-ztx-surface p-1 shadow-lg" role="menu" aria-label="列表更多操作">
+            <ZButton class="w-full justify-start" variant="ghost" size="sm" role="menuitem" @click="moreOpen = false; load()">刷新列表</ZButton>
+            <ZButton v-if="selectedRows.length" class="w-full justify-start" variant="ghost" size="sm" role="menuitem" @click="moreOpen = false; clearSelection()">清空选择</ZButton>
+          </div>
+        </div>
         <RouterLink :to="'/developer/documents/' + encodeURIComponent(doctype)">
           <ZButton size="sm">新建</ZButton>
         </RouterLink>
@@ -155,7 +193,7 @@ onActivated(() => { void load() })
       <ZButton size="sm" :disabled="busy" @click="searchNow">应用排序</ZButton>
     </div>
 
-    <ZDataGrid :data="rows" :columns="columns" :page-size="200" :searchable="false" :show-pagination="false" :show-summary="false" @selection-change="selectedCount = $event" @row-activate="openDocument" />
+    <ZDataGrid :data="rows" :columns="columns" :page-size="200" :searchable="false" :show-pagination="false" :show-summary="false" @selection-change="selectedCount = $event" @selection-rows="selectedRows = $event" @row-activate="openDocument" />
 
     <footer class="flex items-center justify-between gap-3 text-ztx-caption text-ztx-muted">
       <span aria-live="polite">共 {{ total }} 条 · 已选 {{ selectedCount }} 条 · 第 {{ page }} 页 · 每页 {{ pageSize }} 条</span>

@@ -29,7 +29,7 @@ const props = withDefaults(defineProps<{
   showSummary: true,
 })
 
-const emit = defineEmits<{ 'selection-change': [count: number]; 'row-activate': [row: TData] }>()
+const emit = defineEmits<{ 'selection-change': [count: number]; 'selection-rows': [rows: TData[]]; 'row-activate': [row: TData] }>()
 const sorting = ref<SortingState>([])
 const globalFilter = ref('')
 const rowSelection = ref<RowSelectionState>({})
@@ -45,7 +45,9 @@ const table = useVueTable({
   onGlobalFilterChange: updater => { globalFilter.value = String(functionalUpdate(updater, globalFilter.value) ?? '') },
   onRowSelectionChange: updater => {
     rowSelection.value = functionalUpdate(updater, rowSelection.value)
-    emit('selection-change', Object.values(rowSelection.value).filter(Boolean).length)
+    const selectedRows = table.getSelectedRowModel().rows.map(row => row.original)
+    emit('selection-change', selectedRows.length)
+    emit('selection-rows', selectedRows)
   },
   enableRowSelection: true,
   sortDescFirst: false,
@@ -62,6 +64,7 @@ const selectedCount = computed(() => table.getSelectedRowModel().rows.length)
 watch(() => props.data, () => {
   rowSelection.value = {}
   emit('selection-change', 0)
+  emit('selection-rows', [])
 })
 
 function toggleRow(rowId: string, event: Event) {
