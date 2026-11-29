@@ -65,6 +65,7 @@ test('元数据驱动列表可分页并打开动态单据表单', async ({ page 
   await expect(page.getByRole('cell', { name: '华东轴承', exact: true })).toBeVisible()
   await expect(page.getByText('共 21 条')).toBeVisible()
   await expect(page.getByRole('row')).toHaveCount(21) // 表头 + 当前页 20 条记录
+  await expect(page.getByRole('cell', { name: '华东轴承 20', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '导出当前页' })).toBeEnabled()
   const pageExport = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出当前页' }).click()
