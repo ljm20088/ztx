@@ -30,7 +30,15 @@ test('元数据驱动列表可分页并打开动态单据表单', async ({ page 
   }))
   await page.route('**/api/v1/tenant/query/PurchaseOrder', route => route.fulfill({
     status: 200, contentType: 'application/json',
-    body: JSON.stringify({ items: [{ id: '00000000-0000-0000-0000-000000000099', supplier_name: '华东轴承', order_date: '2026-11-27' }], total: documentCreated ? 22 : 21, page: 1, pageSize: 20 }),
+    body: JSON.stringify({
+      // 视觉截图必须使用与 pageSize=20 一致的真实首屏行数，不能只返回 1 行却声称共有 21 条。
+      items: Array.from({ length: 20 }, (_, index) => ({
+        id: index === 0 ? '00000000-0000-0000-0000-000000000099' : `00000000-0000-0000-0000-${String(index + 100).padStart(12, '0')}`,
+        supplier_name: index === 0 ? '华东轴承' : `华东轴承 ${index + 1}`,
+        order_date: `2026-11-${String(27 - (index % 20)).padStart(2, '0')}`,
+      })),
+      total: documentCreated ? 22 : 21, page: 1, pageSize: 20,
+    }),
   }))
   await page.route('**/api/v1/tenant/documents/PurchaseOrder', route => {
     documentCreated = true
@@ -54,8 +62,9 @@ test('元数据驱动列表可分页并打开动态单据表单', async ({ page 
 
   // When 用户打开元数据列表并创建采购订单
   await page.goto('/developer/lists/PurchaseOrder')
-  await expect(page.getByText('华东轴承')).toBeVisible()
+  await expect(page.getByRole('cell', { name: '华东轴承', exact: true })).toBeVisible()
   await expect(page.getByText('共 21 条')).toBeVisible()
+  await expect(page.getByRole('row')).toHaveCount(21) // 表头 + 当前页 20 条记录
   await expect(page.getByRole('button', { name: '导出当前页' })).toBeEnabled()
   const pageExport = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出当前页' }).click()
@@ -75,7 +84,7 @@ test('元数据驱动列表可分页并打开动态单据表单', async ({ page 
   await expect(page.getByText(/第 2 页/)).toBeVisible()
 
   // When 用户双击列表记录或用键盘 Enter 激活行，Then 打开独立编辑表单 Tab。
-  await page.getByRole('row').filter({ hasText: '华东轴承' }).dblclick()
+  await page.getByRole('row').filter({ has: page.getByRole('cell', { name: '华东轴承', exact: true }) }).dblclick()
   await expect(page.getByLabel('供应商')).toHaveValue('华东轴承')
   // 桌面表单字段标签与输入控件左右排列；窄屏由组件自动切换为上下排列。
   const supplierLabel = await page.getByText('供应商', { exact: true }).first().boundingBox()
@@ -99,7 +108,8 @@ test('元数据驱动列表可分页并打开动态单据表单', async ({ page 
   await expect(page.getByText(/第 2 页/)).toBeVisible()
   await expect(page.getByLabel('顺序')).toHaveValue('desc')
 
-  await page.getByRole('button', { name: '筛选' }).click()
+  await expect(page.getByPlaceholder('搜索列表字段')).toBeVisible()
+  await expect(page.getByText('PurchaseOrder', { exact: true })).toHaveCount(0)
   await page.getByPlaceholder('搜索列表字段').fill('华东轴承')
   await page.getByPlaceholder('搜索列表字段').press('Enter')
   await page.getByRole('button', { name: '新建' }).click()

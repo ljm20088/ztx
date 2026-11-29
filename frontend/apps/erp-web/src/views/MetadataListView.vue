@@ -126,8 +126,16 @@ onActivated(() => { void load() })
 
 <template>
   <section class="mx-auto flex w-full max-w-[1440px] flex-col gap-3 text-ztx-text">
-    <header class="flex flex-wrap items-center justify-between gap-2">
-      <span class="text-ztx-caption font-semibold text-ztx-text">{{ doctype }}</span>
+    <header class="flex flex-wrap items-center gap-2">
+      <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+        <label class="min-w-48 max-w-72 flex-1">
+          <span class="sr-only">搜索列表</span>
+          <input v-model="search" class="h-8 w-full rounded-ztx-sm border border-ztx-border bg-ztx-surface px-2.5 text-ztx-body text-ztx-text"
+            placeholder="搜索列表字段" aria-label="搜索列表字段" @keyup.enter="searchNow">
+        </label>
+        <span v-if="search" class="rounded-ztx-sm bg-ztx-surface-raised px-2 py-1 text-ztx-caption text-ztx-muted">搜索：{{ search }}</span>
+        <span v-if="filterField && filterValue" class="rounded-ztx-sm bg-ztx-surface-raised px-2 py-1 text-ztx-caption text-ztx-muted">{{ filterField }}：{{ filterValue }}</span>
+      </div>
       <div class="ml-auto flex flex-wrap items-center justify-end gap-1.5">
         <ZButton variant="secondary" size="sm" :disabled="busy" @click="filtersOpen = !filtersOpen">筛选</ZButton>
         <ZButton variant="secondary" size="sm" :disabled="busy" @click="sortOpen = !sortOpen">排序</ZButton>
@@ -148,10 +156,6 @@ onActivated(() => { void load() })
     <p v-if="error" class="rounded-ztx-sm border border-ztx-danger/30 bg-ztx-danger/5 px-3 py-2 text-ztx-caption text-ztx-danger" role="alert">{{ error }}</p>
 
     <div v-if="filtersOpen" class="flex flex-wrap items-end gap-2 rounded-ztx-md border border-ztx-border bg-ztx-surface p-3">
-      <label class="min-w-48 flex-1 text-ztx-caption text-ztx-muted">
-        搜索
-        <input v-model="search" class="mt-1 w-full rounded-ztx-sm border border-ztx-border bg-ztx-surface px-2.5 py-2 text-ztx-body text-ztx-text" placeholder="搜索列表字段" @keyup.enter="searchNow">
-      </label>
       <label class="min-w-36 text-ztx-caption text-ztx-muted">
         筛选字段
         <select v-model="filterField" class="mt-1 w-full rounded-ztx-sm border border-ztx-border bg-ztx-surface px-2.5 py-2 text-ztx-body text-ztx-text">
