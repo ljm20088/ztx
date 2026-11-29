@@ -21,6 +21,7 @@ const busy = ref(false)
 const error = ref('')
 const message = ref('')
 const savedSnapshot = ref('')
+let loadGeneration = 0
 const currentSnapshot = computed(() => JSON.stringify({ document, jsonText }))
 const isDirty = computed(() => savedSnapshot.value !== '' && savedSnapshot.value !== currentSnapshot.value)
 watch(isDirty, dirty => workspace.setDirty(route.path, dirty), { immediate: true })
@@ -76,34 +77,46 @@ function initializeDefaults() {
 }
 
 async function load() {
-  if (!doctype.value) return
+  // 每次加载都绑定发起时的路由身份；离开页面后，旧请求即使晚返回也不能污染新页面的 Tab 或表单状态。
+  const generation = ++loadGeneration
+  const requestPath = route.path
+  const requestedDoctype = doctype.value
+  const requestedDocumentId = documentId.value
+  if (!requestedDoctype) {
+    busy.value = false
+    return
+  }
   busy.value = true
   error.value = ''
   try {
     loadedDeferredFields.value.clear()
     const meta = await request<{ definition: Definition }>(
-      '/api/v1/tenant/runtime/doctypes/' + encodeURIComponent(doctype.value),
+      '/api/v1/tenant/runtime/doctypes/' + encodeURIComponent(requestedDoctype),
     )
+    if (generation !== loadGeneration || route.path !== requestPath) return
     definition.value = meta.definition
     initializeDefaults()
-    if (documentId.value) {
+    if (requestedDocumentId) {
       const data = await request<DocumentData>(
-        '/api/v1/tenant/documents/' + encodeURIComponent(doctype.value) + '/' + encodeURIComponent(documentId.value),
+        '/api/v1/tenant/documents/' + encodeURIComponent(requestedDoctype) + '/' + encodeURIComponent(requestedDocumentId),
       )
+      if (generation !== loadGeneration || route.path !== requestPath) return
       Object.assign(document, data)
       for (const field of fields.value.filter(item => item.type === 'json')) {
         jsonText[field.name] = JSON.stringify(document[field.name] ?? {}, null, 2)
       }
     }
-    // 每次路由加载后更新当前 Tab 标题；DocType 与记录标识共同避免多个单据显示同名。
-    const recordLabel = documentId.value ? documentId.value.slice(0, 8) : '新建'
-    workspace.updateTabTitle(route.path, `元数据单据 · ${doctype.value} · ${recordLabel}`)
+    // 使用请求发起时捕获的路径更新标题，绝不使用异步返回时可能已变化的 route.path。
+    const recordLabel = requestedDocumentId ? requestedDocumentId.slice(0, 8) : '新建'
+    workspace.updateTabTitle(requestPath, `元数据单据 · ${requestedDoctype} · ${recordLabel}`)
     if (route.query.saved === '1') message.value = '单据已保存'
     savedSnapshot.value = currentSnapshot.value
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '加载单据失败'
+    if (generation === loadGeneration) {
+      error.value = cause instanceof Error ? cause.message : '加载单据失败'
+    }
   } finally {
-    busy.value = false
+    if (generation === loadGeneration) busy.value = false
   }
 }
 
