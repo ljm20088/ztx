@@ -231,27 +231,27 @@ onMounted(() => {
         </div>
         <template v-else>
         <ZFormField v-if="field.type !== 'table' && field.type !== 'boolean' && field.type !== 'json' && field.type !== 'text' && field.type !== 'select'"
-          :label="field.label || field.name" :field-id="'doc-' + field.name" :required="field.required">
+          :label="field.label || field.name" :field-id="'doc-' + field.name" :required="field.required" orientation="horizontal">
           <ZInput :id="'doc-' + field.name" :model-value="inputValue(document[field.name])"
             @update:model-value="setValue(field.name, $event)"
             :type="field.type === 'date' ? 'date' : field.type === 'datetime' ? 'datetime-local' : field.type === 'time' ? 'time' : ['decimal','money','integer'].includes(field.type) ? 'number' : 'text'"
             :disabled="busy || field.readOnly || docstatus !== 0" :step="['decimal','money'].includes(field.type) ? 'any' : undefined" />
         </ZFormField>
-        <ZFormField v-else-if="field.type === 'select'" :label="field.label || field.name" :field-id="'doc-' + field.name" :required="field.required">
+        <ZFormField v-else-if="field.type === 'select'" :label="field.label || field.name" :field-id="'doc-' + field.name" :required="field.required" orientation="horizontal">
           <select :id="'doc-' + field.name" :value="String(document[field.name] ?? '')" @change="setValue(field.name, ($event.target as HTMLSelectElement).value)" :disabled="busy || field.readOnly || docstatus !== 0"
             class="w-full rounded-ztx-sm border border-ztx-border bg-ztx-surface px-2.5 py-2 text-ztx-body">
             <option value="">请选择</option><option v-for="option in field.options ?? []" :key="option" :value="option">{{ option }}</option>
           </select>
         </ZFormField>
-        <ZFormField v-else-if="field.type === 'text'" :label="field.label || field.name" :field-id="'doc-' + field.name" :required="field.required">
+        <ZFormField v-else-if="field.type === 'text'" :label="field.label || field.name" :field-id="'doc-' + field.name" :required="field.required" orientation="horizontal">
           <textarea :id="'doc-' + field.name" :value="String(document[field.name] ?? '')" @input="setValue(field.name, ($event.target as HTMLTextAreaElement).value)" :disabled="busy || field.readOnly || docstatus !== 0"
             class="min-h-24 w-full rounded-ztx-sm border border-ztx-border bg-ztx-surface px-2.5 py-2 text-ztx-body" />
         </ZFormField>
-        <ZFormField v-else-if="field.type === 'json'" :label="field.label || field.name" :field-id="'doc-' + field.name">
+        <ZFormField v-else-if="field.type === 'json'" :label="field.label || field.name" :field-id="'doc-' + field.name" orientation="horizontal">
           <textarea :id="'doc-' + field.name" v-model="jsonText[field.name]" :disabled="busy || field.readOnly || docstatus !== 0"
             class="min-h-28 w-full rounded-ztx-sm border border-ztx-border bg-ztx-surface px-2.5 py-2 font-mono text-ztx-caption" />
         </ZFormField>
-        <ZFormField v-else-if="field.type === 'boolean'" :label="field.label || field.name" :field-id="'doc-' + field.name">
+        <ZFormField v-else-if="field.type === 'boolean'" :label="field.label || field.name" :field-id="'doc-' + field.name" orientation="horizontal">
           <label class="flex h-9 items-center gap-2 text-ztx-body">
             <input :id="'doc-' + field.name" v-model="document[field.name]" type="checkbox" :disabled="busy || field.readOnly || docstatus !== 0">
             是

@@ -68,6 +68,13 @@ test('元数据驱动列表可分页并打开动态单据表单', async ({ page 
   // When 用户双击列表记录或用键盘 Enter 激活行，Then 打开独立编辑表单 Tab。
   await page.getByRole('row').filter({ hasText: '华东轴承' }).dblclick()
   await expect(page.getByLabel('供应商')).toHaveValue('华东轴承')
+  // 桌面表单字段标签与输入控件左右排列；窄屏由组件自动切换为上下排列。
+  const supplierLabel = await page.getByText('供应商', { exact: true }).first().boundingBox()
+  const supplierInput = await page.getByLabel('供应商').boundingBox()
+  expect(supplierLabel).not.toBeNull()
+  expect(supplierInput).not.toBeNull()
+  expect(Math.abs((supplierLabel!.y + supplierLabel!.height / 2) - (supplierInput!.y + supplierInput!.height / 2))).toBeLessThan(8)
+  expect(supplierLabel!.x + supplierLabel!.width).toBeLessThanOrEqual(supplierInput!.x + 1)
   // Given 表单响应未携带延迟字段，When 用户显式请求加载，Then 只读取该字段且不会被误判为未保存修改。
   await expect(page.getByRole('button', { name: '按需加载' })).toBeVisible()
   await page.getByRole('button', { name: '按需加载' }).click()
