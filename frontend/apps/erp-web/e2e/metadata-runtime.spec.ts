@@ -206,7 +206,8 @@ test('切回列表后迟到的表单元数据响应不能改写列表 Tab 标题
   }
   await page.route('**/api/v1/tenant/runtime/doctypes/DelayedRecord', async route => {
     metadataCalls += 1
-    if (metadataCalls === 2) {
+    const isDelayedFormRequest = metadataCalls === 2
+    if (isDelayedFormRequest) {
       signalFormMetadataStarted()
       await formMetadataGate
     }
@@ -214,7 +215,7 @@ test('切回列表后迟到的表单元数据响应不能改写列表 Tab 标题
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ doctype: 'DelayedRecord', definition }),
     })
-    if (metadataCalls === 2) signalFormMetadataFinished()
+    if (isDelayedFormRequest) signalFormMetadataFinished()
   })
   await page.route('**/api/v1/tenant/query/DelayedRecord', route => route.fulfill({
     status: 200, contentType: 'application/json',
