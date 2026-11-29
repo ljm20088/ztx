@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onActivated, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ZButton, ZDataGrid } from '@ztx/ui'
+import { ZButton, ZDataGrid, ZIconButton } from '@ztx/ui'
+import { ArrowUpDown, Download, Filter, MoreHorizontal, Plus, RefreshCw } from 'lucide-vue-next'
 
 type Field = { name: string; label?: string; type: string }
 type Definition = { doctype: string; fields: Field[]; list?: { columns?: string[]; filters?: Array<string | { field: string }>; sort?: Array<string | { field: string }>; search?: string[] } }
@@ -136,20 +137,33 @@ onActivated(() => { void load() })
         <span v-if="search" class="rounded-ztx-sm bg-ztx-surface-raised px-2 py-1 text-ztx-caption text-ztx-muted">搜索：{{ search }}</span>
         <span v-if="filterField && filterValue" class="rounded-ztx-sm bg-ztx-surface-raised px-2 py-1 text-ztx-caption text-ztx-muted">{{ filterField }}：{{ filterValue }}</span>
       </div>
-      <div class="ml-auto flex flex-wrap items-center justify-end gap-1.5">
-        <ZButton variant="secondary" size="sm" :disabled="busy" @click="filtersOpen = !filtersOpen">筛选</ZButton>
-        <ZButton variant="secondary" size="sm" :disabled="busy" @click="sortOpen = !sortOpen">排序</ZButton>
-        <ZButton v-if="selectedRows.length" variant="secondary" size="sm" :disabled="busy" @click="exportRows(selectedRows, 'selected')">批量导出 ({{ selectedRows.length }})</ZButton>
-        <ZButton variant="secondary" size="sm" :disabled="busy || !rows.length" @click="exportRows(rows, 'page')">导出当前页</ZButton>
+      <div class="ml-auto flex flex-wrap items-center justify-end gap-1">
+        <ZIconButton label="筛选" :disabled="busy" :has-popup="'dialog'" :expanded="filtersOpen" @click="filtersOpen = !filtersOpen">
+          <Filter :size="16" />
+        </ZIconButton>
+        <ZIconButton label="排序" :disabled="busy" :has-popup="'dialog'" :expanded="sortOpen" @click="sortOpen = !sortOpen">
+          <ArrowUpDown :size="16" />
+        </ZIconButton>
+        <ZIconButton label="新建" button-class="bg-ztx-primary text-white hover:bg-ztx-primary-hover hover:text-white"
+          @click="router.push('/developer/documents/' + encodeURIComponent(doctype))">
+          <Plus :size="17" />
+        </ZIconButton>
+        <ZIconButton v-if="selectedRows.length" :label="'批量导出 ' + selectedRows.length + ' 条'" :disabled="busy" @click="exportRows(selectedRows, 'selected')">
+          <Download :size="16" />
+        </ZIconButton>
+        <ZIconButton label="导出当前页" :disabled="busy || !rows.length" @click="exportRows(rows, 'page')">
+          <Download :size="16" />
+        </ZIconButton>
         <div class="relative">
-          <ZButton variant="secondary" size="sm" :disabled="busy" :aria-expanded="moreOpen" @click="moreOpen = !moreOpen">更多</ZButton>
+          <ZIconButton label="更多" :disabled="busy" has-popup="menu" :expanded="moreOpen" @click="moreOpen = !moreOpen">
+            <MoreHorizontal :size="17" />
+          </ZIconButton>
           <div v-if="moreOpen" class="absolute right-0 top-full z-20 mt-1 min-w-32 rounded-ztx-md border border-ztx-border bg-ztx-surface p-1 shadow-lg" role="menu" aria-label="列表更多操作">
-            <ZButton class="w-full justify-start" variant="ghost" size="sm" role="menuitem" @click="moreOpen = false; load()">刷新列表</ZButton>
+            <ZButton class="w-full justify-start" variant="ghost" size="sm" role="menuitem" @click="moreOpen = false; load()">
+              <RefreshCw :size="14" /> 刷新列表
+            </ZButton>
           </div>
         </div>
-        <RouterLink :to="'/developer/documents/' + encodeURIComponent(doctype)">
-          <ZButton size="sm">新建</ZButton>
-        </RouterLink>
       </div>
     </header>
 
@@ -193,9 +207,10 @@ onActivated(() => { void load() })
 
     <ZDataGrid :data="rows" :columns="columns" :page-size="200" :searchable="false" :show-pagination="false" :show-summary="false" @selection-change="selectedCount = $event" @selection-rows="selectedRows = $event" @row-activate="openDocument" />
 
-    <footer class="flex items-center justify-between gap-3 text-ztx-caption text-ztx-muted">
-      <span aria-live="polite">共 {{ total }} 条 · 已选 {{ selectedCount }} 条 · 第 {{ page }} 页 · 每页 {{ pageSize }} 条</span>
-      <div class="flex gap-2">
+    <footer class="flex flex-wrap items-center justify-between gap-3 text-ztx-caption text-ztx-muted">
+      <span aria-live="polite">共 {{ total }} 条 · 已选 {{ selectedCount }} 条</span>
+      <div class="ml-auto flex items-center gap-2">
+        <span class="tabular-nums">第 {{ page }} 页 · 每页 {{ pageSize }} 条</span>
         <ZButton variant="secondary" size="sm" :disabled="busy || page <= 1" @click="previousPage">上一页</ZButton>
         <ZButton variant="secondary" size="sm" :disabled="busy || page * pageSize >= total" @click="nextPage">下一页</ZButton>
       </div>
