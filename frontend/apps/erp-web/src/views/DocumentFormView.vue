@@ -84,6 +84,7 @@ async function load() {
   const requestPath = route.path
   const requestedDoctype = doctype.value
   const requestedDocumentId = documentId.value
+  const identity = { generation, path: requestPath, doctype: requestedDoctype, documentId: requestedDocumentId }
   if (!requestedDoctype) {
     busy.value = false
     return
@@ -96,14 +97,14 @@ async function load() {
     const meta = await request<{ definition: Definition }>(
       '/api/v1/tenant/runtime/doctypes/' + encodeURIComponent(requestedDoctype),
     )
-    if (generation !== loadGeneration || route.path !== requestPath) return
+    if (!isCurrentFormRequest(identity)) return
     definition.value = meta.definition
     initializeDefaults()
     if (requestedDocumentId) {
       const data = await request<DocumentData>(
         '/api/v1/tenant/documents/' + encodeURIComponent(requestedDoctype) + '/' + encodeURIComponent(requestedDocumentId),
       )
-      if (generation !== loadGeneration || route.path !== requestPath) return
+      if (!isCurrentFormRequest(identity)) return
       Object.assign(document, data)
       for (const field of fields.value.filter(item => item.type === 'json')) {
         jsonText[field.name] = JSON.stringify(document[field.name] ?? {}, null, 2)
@@ -112,11 +113,11 @@ async function load() {
     if (route.query.saved === '1') message.value = '单据已保存'
     savedSnapshot.value = currentSnapshot.value
   } catch (cause) {
-    if (generation === loadGeneration) {
+    if (isCurrentFormRequest(identity)) {
       error.value = cause instanceof Error ? cause.message : '加载单据失败'
     }
   } finally {
-    if (generation === loadGeneration) busy.value = false
+    if (isCurrentFormRequest(identity)) busy.value = false
   }
 }
 
@@ -154,7 +155,7 @@ async function loadDeferredField(field: Field) {
       const next = new Set(loadingDeferredFields.value)
       next.delete(field.name)
       loadingDeferredFields.value = next
-      busy.value = false
+      busy.value = next.size > 0
     }
   }
 }
@@ -189,53 +190,80 @@ function preparePayload() {
   return payload
 }
 
+function captureFormRequest() {
+  return {
+    generation: loadGeneration,
+    path: route.path,
+    doctype: doctype.value,
+    documentId: documentId.value,
+  }
+}
+
+function isCurrentFormRequest(identity: ReturnType<typeof captureFormRequest>) {
+  return identity.generation === loadGeneration &&
+    route.path === identity.path &&
+    doctype.value === identity.doctype &&
+    documentId.value === identity.documentId
+}
+
 async function save() {
+  const identity = captureFormRequest()
+  const requestedDoctype = identity.doctype
+  const requestedDocumentId = identity.documentId
   busy.value = true
   error.value = ''
   message.value = ''
   try {
-    const path = '/api/v1/tenant/documents/' + encodeURIComponent(doctype.value) +
-      (documentId.value ? '/' + encodeURIComponent(documentId.value) : '')
-    const result = await request<DocumentData>(path, documentId.value ? 'PUT' : 'POST', preparePayload())
+    const payload = preparePayload()
+    const path = '/api/v1/tenant/documents/' + encodeURIComponent(requestedDoctype) +
+      (requestedDocumentId ? '/' + encodeURIComponent(requestedDocumentId) : '')
+    const result = await request<DocumentData>(path, requestedDocumentId ? 'PUT' : 'POST', payload)
+    if (!isCurrentFormRequest(identity)) return
     Object.assign(document, result)
     savedSnapshot.value = currentSnapshot.value
     message.value = '单据已保存'
-    if (!documentId.value && result.id) {
+    if (!requestedDocumentId && result.id) {
       const target = {
-        path: '/developer/documents/' + encodeURIComponent(doctype.value) + '/' + encodeURIComponent(String(result.id)),
+        path: '/developer/documents/' + encodeURIComponent(requestedDoctype) + '/' + encodeURIComponent(String(result.id)),
         query: { saved: '1' },
       }
       // 先完成路由迁移；只有目标路由成功后才合并工作区标签，避免路由守卫拒绝时标签状态先于页面改变。
-      const sourcePath = route.path
+      const sourcePath = identity.path
       const targetPath = router.resolve(target).path
       const failure = await router.replace(target)
       if (failure) return
-      workspace.replaceTabPath(sourcePath, targetPath)
+      // 成功导航后原 identity 已失效；用目标路由身份确认导航仍停留在本次保存的单据，再迁移工作区 Tab。
+      if (route.path === targetPath && doctype.value === requestedDoctype && documentId.value === String(result.id)) {
+        workspace.replaceTabPath(sourcePath, targetPath)
+      }
     }
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '保存失败'
+    if (isCurrentFormRequest(identity)) error.value = cause instanceof Error ? cause.message : '保存失败'
   } finally {
-    busy.value = false
+    if (isCurrentFormRequest(identity)) busy.value = false
   }
 }
 
 async function runAction(action: 'submit' | 'cancel' | 'void') {
   if (!documentId.value) return
+  const identity = captureFormRequest()
+  const version = document.version
   busy.value = true
   error.value = ''
   try {
     const result = await request<DocumentData>(
-      '/api/v1/tenant/documents/' + encodeURIComponent(doctype.value) + '/' +
-      encodeURIComponent(documentId.value) + '/actions/' + action,
-      'POST', { version: document.version },
+      '/api/v1/tenant/documents/' + encodeURIComponent(identity.doctype) + '/' +
+      encodeURIComponent(identity.documentId) + '/actions/' + action,
+      'POST', { version },
     )
+    if (!isCurrentFormRequest(identity)) return
     Object.assign(document, result)
     savedSnapshot.value = currentSnapshot.value
     message.value = action === 'submit' ? '单据已提交' : action === 'cancel' ? '单据已撤销' : '单据已作废'
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '单据动作执行失败'
+    if (isCurrentFormRequest(identity)) error.value = cause instanceof Error ? cause.message : '单据动作执行失败'
   } finally {
-    busy.value = false
+    if (isCurrentFormRequest(identity)) busy.value = false
   }
 }
 watch([doctype, documentId], () => { void load() })

@@ -23,6 +23,7 @@ const busy = ref(false)
 const error = ref('')
 const selectedCount = ref(0)
 const selectedRows = ref<Row[]>([])
+let loadGeneration = 0
 const filtersOpen = ref(false)
 const sortOpen = ref(false)
 const moreOpen = ref(false)
@@ -50,36 +51,49 @@ async function request<T>(path: string, method = 'GET', payload?: unknown): Prom
 }
 
 async function load() {
-  if (!doctype.value) return
+  const generation = ++loadGeneration
+  const requestedDoctype = doctype.value
+  const requestedPage = page.value
+  const requestedSearch = search.value
+  const requestedFilterField = filterField.value
+  const requestedFilterValue = filterValue.value
+  const requestedSortField = sortField.value
+  const requestedSortDirection = sortDirection.value
+  if (!requestedDoctype) return
+  const isCurrentRequest = () => generation === loadGeneration && doctype.value === requestedDoctype
   busy.value = true
   error.value = ''
   try {
     const meta = await request<{ definition: Definition }>(
-      '/api/v1/tenant/runtime/doctypes/' + encodeURIComponent(doctype.value),
+      '/api/v1/tenant/runtime/doctypes/' + encodeURIComponent(requestedDoctype),
     )
+    if (!isCurrentRequest()) return
     definition.value = meta.definition
     const allowedSort = definition.value.list?.sort ?? []
-    if (!sortField.value) sortField.value = typeof allowedSort[0] === 'string' ? allowedSort[0] : ''
-    const filter: Record<string, unknown> | undefined = filterField.value && filterValue.value
-      ? { field: filterField.value, operator: 'contains', value: filterValue.value }
+    const effectiveSortField = requestedSortField ||
+      (typeof allowedSort[0] === 'string' ? allowedSort[0] : '')
+    if (!requestedSortField && effectiveSortField) sortField.value = effectiveSortField
+    const filter: Record<string, unknown> | undefined = requestedFilterField && requestedFilterValue
+      ? { field: requestedFilterField, operator: 'contains', value: requestedFilterValue }
       : undefined
     const result = await request<{ items: Row[]; total: number }>(
-      '/api/v1/tenant/query/' + encodeURIComponent(doctype.value),
+      '/api/v1/tenant/query/' + encodeURIComponent(requestedDoctype),
       'POST',
       {
-        page: page.value,
+        page: requestedPage,
         pageSize,
-        search: search.value || undefined,
+        search: requestedSearch || undefined,
         filter,
-        sort: sortField.value ? [{ field: sortField.value, direction: sortDirection.value }] : [],
+        sort: effectiveSortField ? [{ field: effectiveSortField, direction: requestedSortDirection }] : [],
       },
     )
+    if (!isCurrentRequest()) return
     rows.value = result.items
     total.value = result.total
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '加载列表失败'
+    if (isCurrentRequest()) error.value = cause instanceof Error ? cause.message : '加载列表失败'
   } finally {
-    busy.value = false
+    if (isCurrentRequest()) busy.value = false
   }
 }
 
@@ -103,14 +117,14 @@ function exportRows(source: Row[], scope: 'selected' | 'page') {
   const fields = visibleFields.value
   const escapeCell = (value: unknown) => {
     let cell = value == null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value)
-    if (/^[=+@\\-\\t\\r]/.test(cell)) cell = "'" + cell
+    if (/^[=+@\-\t\r]/.test(cell)) cell = "'" + cell
     return '"' + cell.replace(/"/g, '""') + '"'
   }
   const lines = [
     fields.map(field => escapeCell(field.label || field.name)).join(','),
     ...source.map(row => fields.map(field => escapeCell(row[field.name])).join(',')),
   ]
-  const blob = new Blob(['\\uFEFF' + lines.join('\\r\\n')], { type: 'text/csv;charset=utf-8' })
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
@@ -138,10 +152,10 @@ onActivated(() => { void load() })
         <span v-if="filterField && filterValue" class="rounded-ztx-sm bg-ztx-surface-raised px-2 py-1 text-ztx-caption text-ztx-muted">{{ filterField }}：{{ filterValue }}</span>
       </div>
       <div class="ml-auto flex flex-wrap items-center justify-end gap-1">
-        <ZIconButton label="筛选" :disabled="busy" :has-popup="'dialog'" :expanded="filtersOpen" @click="filtersOpen = !filtersOpen">
+        <ZIconButton label="筛选" :disabled="busy" :expanded="filtersOpen" @click="filtersOpen = !filtersOpen">
           <Filter :size="16" />
         </ZIconButton>
-        <ZIconButton label="排序" :disabled="busy" :has-popup="'dialog'" :expanded="sortOpen" @click="sortOpen = !sortOpen">
+        <ZIconButton label="排序" :disabled="busy" :expanded="sortOpen" @click="sortOpen = !sortOpen">
           <ArrowUpDown :size="16" />
         </ZIconButton>
         <ZIconButton label="新建" button-class="bg-ztx-primary text-white hover:bg-ztx-primary-hover hover:text-white"

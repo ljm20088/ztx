@@ -330,3 +330,158 @@ test('延迟字段响应不能覆盖切换后的另一张单据', async ({ page 
   await expect(page.getByLabel('标题')).toBeEnabled()
   await expect(tabs.locator('button.workspace-tab').filter({ hasText: '元数据列表' })).toContainText('元数据列表')
 })
+
+test('旧单据保存响应不能覆盖切换后的单据或清除新页面加载状态', async ({ page }) => {
+  const firstId = '00000000-0000-0000-0000-000000000201'
+  const secondId = '00000000-0000-0000-0000-000000000202'
+  const definition = {
+    doctype: 'SaveRaceRecord',
+    scope: 'TENANT' as const,
+    table: { schema: 'test', name: 'save_race_record' },
+    fields: [{ name: 'title', label: '标题', type: 'string' }],
+    list: { columns: ['title'], filters: [], sort: [], search: ['title'] },
+    form: { fields: ['title'] },
+    permissions: { read: ['TENANT_ADMIN'], create: ['TENANT_ADMIN'], update: ['TENANT_ADMIN'] },
+  }
+  await page.route('**/api/v1/tenant/auth/me', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ id: 'tenant-admin', username: 'admin', role: 'TENANT_ADMIN' }),
+  }))
+  await page.route('**/api/v1/tenant/runtime/doctypes/SaveRaceRecord', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ doctype: 'SaveRaceRecord', definition }),
+  }))
+  await page.route('**/api/v1/tenant/query/SaveRaceRecord', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({
+      items: [
+        { id: firstId, title: '第一张单据' },
+        { id: secondId, title: '第二张单据' },
+      ],
+      total: 2, page: 1, pageSize: 20,
+    }),
+  }))
+  await page.route(`**/api/v1/tenant/documents/SaveRaceRecord/${firstId}`, route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ id: firstId, version: 1, title: '第一张单据', docstatus: 0 }),
+  }))
+  let releaseSave!: () => void
+  let signalSaveStarted!: () => void
+  const saveGate = new Promise<void>(resolve => { releaseSave = resolve })
+  const saveStarted = new Promise<void>(resolve => { signalSaveStarted = resolve })
+  await page.route(`**/api/v1/tenant/documents/SaveRaceRecord/${firstId}`, async route => {
+    if (route.request().method() !== 'PUT') return route.fallback()
+    signalSaveStarted()
+    await saveGate
+    await route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ id: firstId, version: 2, title: '迟到的旧单据保存结果', docstatus: 0 }),
+    })
+  })
+  let releaseSecondDocument!: () => void
+  let signalSecondDocumentStarted!: () => void
+  const secondDocumentGate = new Promise<void>(resolve => { releaseSecondDocument = resolve })
+  const secondDocumentStarted = new Promise<void>(resolve => { signalSecondDocumentStarted = resolve })
+  await page.route(`**/api/v1/tenant/documents/SaveRaceRecord/${secondId}`, async route => {
+    signalSecondDocumentStarted()
+    await secondDocumentGate
+    await route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ id: secondId, version: 1, title: '第二张单据', docstatus: 0 }),
+    })
+  })
+
+  await page.goto('/developer/lists/SaveRaceRecord')
+  const tabs = page.getByRole('navigation', { name: '工作区标签' })
+  await page.getByRole('row').filter({ has: page.getByRole('cell', { name: '第一张单据', exact: true }) }).dblclick()
+  const title = page.getByLabel('标题')
+  await expect(title).toHaveValue('第一张单据')
+  await title.fill('用户编辑中的第一张单据')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await saveStarted
+
+  // 保存请求尚未返回时离开脏表单，明确确认放弃当前编辑副本。
+  page.once('dialog', dialog => dialog.accept())
+  await tabs.locator('button.workspace-tab').filter({ hasText: '元数据列表' }).click()
+  await page.getByRole('row').filter({ has: page.getByRole('cell', { name: '第二张单据', exact: true }) }).dblclick()
+  await secondDocumentStarted
+  await expect(page.getByLabel('标题')).toBeDisabled()
+
+  // 第一张单据的保存请求迟到返回时，不得写入第二张单据，也不得提前解除第二张单据的 busy 状态。
+  const saveResponse = page.waitForResponse(response =>
+    response.url().includes(`/documents/SaveRaceRecord/${firstId}`) && response.request().method() === 'PUT',
+  )
+  releaseSave()
+  await saveResponse
+  await expect(page.getByLabel('标题')).toHaveValue('')
+  await expect(page.getByLabel('标题')).toBeDisabled()
+
+  releaseSecondDocument()
+  await expect(page.getByLabel('标题')).toHaveValue('第二张单据')
+  await expect(page.getByLabel('标题')).toBeEnabled()
+})
+
+test('较早的列表查询响应不能覆盖后发出的筛选结果', async ({ page }) => {
+  const definition = {
+    doctype: 'ListRaceRecord',
+    scope: 'TENANT' as const,
+    table: { schema: 'test', name: 'list_race_record' },
+    fields: [{ name: 'title', label: '标题', type: 'string' }],
+    list: { columns: ['title'], filters: [], sort: [], search: ['title'] },
+    permissions: { read: ['TENANT_ADMIN'] },
+  }
+  await page.route('**/api/v1/tenant/auth/me', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ id: 'tenant-admin', username: 'admin', role: 'TENANT_ADMIN' }),
+  }))
+  await page.route('**/api/v1/tenant/runtime/doctypes/ListRaceRecord', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ doctype: 'ListRaceRecord', definition }),
+  }))
+  let releaseOlderQuery!: () => void
+  let signalOlderQueryStarted!: () => void
+  const olderQueryGate = new Promise<void>(resolve => { releaseOlderQuery = resolve })
+  const olderQueryStarted = new Promise<void>(resolve => { signalOlderQueryStarted = resolve })
+  await page.route('**/api/v1/tenant/query/ListRaceRecord', async route => {
+    const search = route.request().postDataJSON()?.search
+    if (search === '较早条件') {
+      signalOlderQueryStarted()
+      await olderQueryGate
+      return route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({ items: [{ id: 'old', title: '较早结果' }], total: 1 }),
+      })
+    }
+    if (search === '最新条件') {
+      return route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({ items: [{ id: 'new', title: '最新结果' }], total: 1 }),
+      })
+    }
+    return route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ items: [{ id: 'initial', title: '初始结果' }], total: 1 }),
+    })
+  })
+
+  await page.goto('/developer/lists/ListRaceRecord')
+  await expect(page.getByRole('cell', { name: '初始结果' })).toBeVisible()
+  const search = page.getByPlaceholder('搜索列表字段')
+  await search.fill('较早条件')
+  await search.press('Enter')
+  await olderQueryStarted
+  await search.fill('最新条件')
+  await search.press('Enter')
+  await expect(page.getByRole('cell', { name: '最新结果' })).toBeVisible()
+
+  // 较早请求最后返回，也不能把最新筛选结果替换回旧结果。
+  const olderResponse = page.waitForResponse(response =>
+    response.url().includes('/api/v1/tenant/query/ListRaceRecord') &&
+    response.request().postDataJSON()?.search === '较早条件',
+  )
+  releaseOlderQuery()
+  await olderResponse
+  await expect(page.getByRole('cell', { name: '最新结果' })).toBeVisible()
+  await expect(page.getByRole('cell', { name: '较早结果' })).toHaveCount(0)
+})
+
