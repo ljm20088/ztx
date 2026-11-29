@@ -73,8 +73,12 @@ test('元数据驱动列表可分页并打开动态单据表单', async ({ page 
   const supplierInput = await page.getByLabel('供应商').boundingBox()
   expect(supplierLabel).not.toBeNull()
   expect(supplierInput).not.toBeNull()
-  expect(Math.abs((supplierLabel!.y + supplierLabel!.height / 2) - (supplierInput!.y + supplierInput!.height / 2))).toBeLessThan(8)
-  expect(supplierLabel!.x + supplierLabel!.width).toBeLessThanOrEqual(supplierInput!.x + 1)
+  if ((page.viewportSize()?.width ?? 1280) > 760) {
+    expect(Math.abs((supplierLabel!.y + supplierLabel!.height / 2) - (supplierInput!.y + supplierInput!.height / 2))).toBeLessThan(8)
+    expect(supplierLabel!.x + supplierLabel!.width).toBeLessThanOrEqual(supplierInput!.x + 1)
+  } else {
+    expect(supplierLabel!.y + supplierLabel!.height).toBeLessThanOrEqual(supplierInput!.y + 1)
+  }
   // Given 表单响应未携带延迟字段，When 用户显式请求加载，Then 只读取该字段且不会被误判为未保存修改。
   await expect(page.getByRole('button', { name: '按需加载' })).toBeVisible()
   await page.getByRole('button', { name: '按需加载' }).click()
