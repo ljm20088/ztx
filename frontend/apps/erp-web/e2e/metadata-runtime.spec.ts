@@ -110,6 +110,8 @@ test('元数据驱动列表可分页并打开动态单据表单', async ({ page 
   await expect(page.locator('#doc-payload')).toHaveValue(/large-document-body/)
   await expect(page.getByLabel('未保存修改')).toHaveCount(0)
   const workspaceTabs = page.getByRole('navigation', { name: '工作区标签' })
+  // 移动端标签栏可能已滚动到当前表单 Tab，先滚回起点以便真实点击列表 Tab。
+  await workspaceTabs.evaluate(element => { element.scrollLeft = 0 })
   await workspaceTabs.locator('button.workspace-tab').filter({ hasText: '元数据列表' }).click()
   await expect(page.getByText('共 21 条')).toBeVisible()
   await expect(page.getByText(/第 2 页/)).toBeVisible()
