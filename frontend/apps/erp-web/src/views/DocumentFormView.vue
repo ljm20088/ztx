@@ -174,8 +174,12 @@ async function save() {
         path: '/developer/documents/' + encodeURIComponent(doctype.value) + '/' + encodeURIComponent(String(result.id)),
         query: { saved: '1' },
       }
-      workspace.replaceTabPath(route.path, router.resolve(target).path)
-      await router.replace(target)
+      // 先完成路由迁移；只有目标路由成功后才合并工作区标签，避免路由守卫拒绝时标签状态先于页面改变。
+      const sourcePath = route.path
+      const targetPath = router.resolve(target).path
+      const failure = await router.replace(target)
+      if (failure) return
+      workspace.replaceTabPath(sourcePath, targetPath)
     }
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '保存失败'
