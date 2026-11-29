@@ -119,11 +119,6 @@ function exportRows(source: Row[], scope: 'selected' | 'page') {
   anchor.remove()
   URL.revokeObjectURL(url)
 }
-
-function clearSelection() {
-  selectedRows.value = []
-  selectedCount.value = 0
-}
 watch(doctype, () => { page.value = 1; void load() })
 // Given 列表 Tab 从表单重新激活，When 页面恢复，Then 保留本地筛选/排序/分页状态并刷新最新查询结果。
 onActivated(() => { void load() })
@@ -142,7 +137,6 @@ onActivated(() => { void load() })
           <ZButton variant="secondary" size="sm" :disabled="busy" :aria-expanded="moreOpen" @click="moreOpen = !moreOpen">更多</ZButton>
           <div v-if="moreOpen" class="absolute right-0 top-full z-20 mt-1 min-w-32 rounded-ztx-md border border-ztx-border bg-ztx-surface p-1 shadow-lg" role="menu" aria-label="列表更多操作">
             <ZButton class="w-full justify-start" variant="ghost" size="sm" role="menuitem" @click="moreOpen = false; load()">刷新列表</ZButton>
-            <ZButton v-if="selectedRows.length" class="w-full justify-start" variant="ghost" size="sm" role="menuitem" @click="moreOpen = false; clearSelection()">清空选择</ZButton>
           </div>
         </div>
         <RouterLink :to="'/developer/documents/' + encodeURIComponent(doctype)">
