@@ -134,8 +134,10 @@ class TenantAuthRoutes(
         if (context.response().ended()) return
         val traceId = java.util.UUID.randomUUID().toString()
         val code = when (status) { 401 -> "TENANT_AUTH_REQUIRED"; 403 -> "FORBIDDEN"; else -> "TENANT_AUTH_REJECTED" }
+        val error = JsonObject().put("code", code).put("message", message)
+            .put("userMessage", message).put("traceId", traceId).put("retryable", status >= 500)
         context.response().setStatusCode(status).putHeader("cache-control", "no-store")
             .putHeader("content-type", "application/json")
-            .end(JsonObject.mapFrom(ApiErrorContract.envelope(code, message, message, traceId, status >= 500)).encode())
+            .end(JsonObject().put("error", error).encode())
     }
 }
