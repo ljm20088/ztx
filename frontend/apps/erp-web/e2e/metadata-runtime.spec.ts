@@ -488,8 +488,8 @@ test('较早的列表查询响应不能覆盖后发出的筛选结果', async ({
 
 
 test('切换同一表单组件中的另一张单据时保护未保存修改', async ({ page }) => {
-  const firstId = '00000000-0000-0000-0000-000000000301'
-  const secondId = '00000000-0000-0000-0000-000000000302'
+  const firstId = '10000000-0000-0000-0000-000000000301'
+  const secondId = '20000000-0000-0000-0000-000000000302'
   const definition = {
     doctype: 'RouteGuardRecord',
     scope: 'TENANT' as const,
@@ -524,11 +524,11 @@ test('切换同一表单组件中的另一张单据时保护未保存修改', as
   await page.goto('/developer/lists/RouteGuardRecord')
   const tabs = page.getByRole('navigation', { name: '工作区标签' })
   await page.getByRole('row').filter({ has: page.getByRole('cell', { name: '第一张单据', exact: true }) }).dblclick()
-  const firstTab = tabs.locator('button.workspace-tab').filter({ has: page.locator(`span[title*="${firstId}"]`) })
+  const firstTab = tabs.locator('button.workspace-tab').filter({ has: page.locator(`span[title="元数据单据 · RouteGuardRecord · ${firstId.slice(0, 8)}"]`) })
   await expect(page.getByLabel('标题')).toHaveValue('第一张单据')
   await tabs.locator('button.workspace-tab').filter({ has: page.locator('span[title="元数据列表"]') }).click()
   await page.getByRole('row').filter({ has: page.getByRole('cell', { name: '第二张单据', exact: true }) }).dblclick()
-  const secondTab = tabs.locator('button.workspace-tab').filter({ has: page.locator(`span[title*="${secondId}"]`) })
+  const secondTab = tabs.locator('button.workspace-tab').filter({ has: page.locator(`span[title="元数据单据 · RouteGuardRecord · ${secondId.slice(0, 8)}"]`) })
   await expect(page.getByLabel('标题')).toHaveValue('第二张单据')
 
   // 直接在两个单据 Tab 间切换会复用同一个 Vue 组件，必须由 onBeforeRouteUpdate 保护。
