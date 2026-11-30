@@ -109,7 +109,7 @@ export async function requestJson<T>(input: RequestInfo | URL, init?: RequestIni
   return response.json() as Promise<T>
 }
 
-/** 只返回适合展示给用户的说明；错误编号由全局反馈组件单独展示。 */
+/** 默认给局部错误提示附上错误编号；全局反馈可关闭编号以单独展示复制入口。 */
 export function formatApiError(cause: unknown, includeTraceId = true): string {
   if (cause instanceof ApiClientError) {
     const message = cause.detail.userMessage

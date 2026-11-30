@@ -51,7 +51,7 @@ onMounted(()=>{void load().catch(cause=>{error.value=cause instanceof Error?caus
   <section class="mb-[14px] rounded-ztx-md border border-ztx-border bg-ztx-surface p-4">
    <h2 class="mb-[13px] text-ztx-section-title font-semibold">开通租户</h2>
    <form class="grid grid-cols-[minmax(0,1fr)_1.5fr_auto] items-end gap-2.5 max-[760px]:grid-cols-1" @submit.prevent="createTenant">
-    <ZFormField label="租户编码" field-id="tenant-code" required><ZInput id="tenant-code" v-model="code" required minlength="2" maxlength="40" pattern="[a-z][a-z0-9_\\-]+" placeholder="例如：acme"/></ZFormField>
+    <ZFormField label="租户编码" field-id="tenant-code" required><ZInput id="tenant-code" v-model="code" required minlength="2" maxlength="40" pattern="[a-z][a-z0-9_\-]+" placeholder="例如：acme"/></ZFormField>
     <ZFormField label="租户名称" field-id="tenant-name" required><ZInput id="tenant-name" v-model="name" required minlength="2" maxlength="160" placeholder="企业或客户名称"/></ZFormField>
     <ZButton type="submit" :disabled="busy">创建并开通</ZButton>
    </form>
