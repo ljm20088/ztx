@@ -2,17 +2,19 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ZAlert, ZButton, ZFormField, ZInput } from '@ztx/ui'
+import { ApiRequestError, formatApiError, requestJson } from '../api'
 const router=useRouter()
 const oldPassword=ref(''),newPassword=ref(''),confirmPassword=ref(''),message=ref(''),error=ref(''),busy=ref(false)
 async function updatePassword(){
  message.value='';error.value='';busy.value=true
  if(newPassword.value!==confirmPassword.value){error.value='两次输入的新密码不一致';busy.value=false;return}
  try{
-  const response=await fetch('/api/v1/tenant/auth/password',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({oldPassword:oldPassword.value,newPassword:newPassword.value})})
-  if(response.status===401){await router.replace('/tenant/login');throw new Error('登录会话已失效')}
-  if(!response.ok){const data=await response.json().catch(()=>null);throw new Error(data?.error?.message??'密码更新失败')}
+  await requestJson('/api/v1/tenant/auth/password',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({oldPassword:oldPassword.value,newPassword:newPassword.value})})
   oldPassword.value='';newPassword.value='';confirmPassword.value='';message.value='密码已更新，其他活动会话已撤销。'
- }catch(cause){error.value=cause instanceof Error?cause.message:'密码更新失败'}
+ }catch(cause){
+  if(cause instanceof ApiRequestError&&cause.status===401)await router.replace('/tenant/login')
+  error.value=formatApiError(cause)
+ }
  finally{busy.value=false}
 }
 </script>

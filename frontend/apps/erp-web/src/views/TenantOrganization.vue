@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ZAlert, ZButton, ZFormField, ZInput, ZDataGrid, type ColumnDef } from '@ztx/ui'
+import { ApiRequestError, formatApiError, requestJson } from '../api'
 
 type Field = { key:string; label:string; hint?:string }
 type RecordRow = Record<string,unknown>
@@ -74,18 +75,22 @@ const gridColumns=computed<ColumnDef<RecordRow, unknown>[]>(()=>columns.value.ma
 })))
 function resetForm(){Object.keys(form).forEach(key=>delete form[key]);fields.value.forEach(field=>form[field.key]='')}
 async function api<T>(path:string,method='GET',payload?:unknown):Promise<T>{
-  const response=await fetch(path,{method,credentials:'include',headers:payload?{'content-type':'application/json'}:undefined,body:payload?JSON.stringify(payload):undefined})
-  if(response.status===401){await router.replace('/tenant/login');throw new Error('登录会话已失效')}
-  if(response.status===204)return undefined as T
-  const data=await response.json().catch(()=>null)
-  if(!response.ok)throw new Error(data?.error?.message??'请求失败')
-  return data as T
+  try{
+    return await requestJson<T>(path,{
+      method,
+      headers:payload===undefined?undefined:{'content-type':'application/json'},
+      body:payload===undefined?undefined:JSON.stringify(payload),
+    })
+  }catch(cause){
+    if(cause instanceof ApiRequestError&&cause.status===401)await router.replace('/tenant/login')
+    throw cause
+  }
 }
 async function load(){
   if(!resource.value)return
   loading.value=true;error.value=''
   try{const data=await api<{items:RecordRow[]}>(`/api/v1/tenant/organization/${resource.value}`);rows.value=data.items}
-  catch(cause){error.value=cause instanceof Error?cause.message:'读取数据失败'}
+  catch(cause){error.value=formatApiError(cause)}
   finally{loading.value=false}
 }
 async function create(){
@@ -96,40 +101,40 @@ async function create(){
     if(payload.protectedFields)payload.protectedFields=JSON.parse(String(payload.protectedFields))
     await api(`/api/v1/tenant/organization/${resource.value}`,'POST',payload)
     message.value='保存成功';resetForm();showCreateForm.value=false;await load()
-  }catch(cause){error.value=cause instanceof Error?cause.message:'保存失败'}
+  }catch(cause){error.value=formatApiError(cause)}
   finally{saving.value=false}
 }
 async function assignPositionRoles(){
   try{await api('/api/v1/tenant/organization/position-roles','POST',{positionId:positionId.value,roleIds:roleIds.value.split(',').map(x=>x.trim()).filter(Boolean)});message.value='岗位角色组合已保存';await load()}
-  catch(cause){error.value=cause instanceof Error?cause.message:'岗位角色分配失败'}
+  catch(cause){error.value=formatApiError(cause)}
 }
 async function assignEmploymentPositions(){
   try{await api('/api/v1/tenant/organization/employment-positions','POST',{employmentId:employmentId.value,positionIds:positionIds.value.split(',').map(x=>x.trim()).filter(Boolean)});message.value='任职岗位已保存';await load()}
-  catch(cause){error.value=cause instanceof Error?cause.message:'任职岗位分配失败'}
+  catch(cause){error.value=formatApiError(cause)}
 }
 async function savePermission(){
   try{await api('/api/v1/tenant/organization/role-permissions','POST',{roleId:roleId.value,permissionKey:permissionKey.value,effect:effect.value,dataScope:dataScope.value,fieldPermissions:JSON.parse(fieldPermissions.value)});message.value='角色权限已保存';await load()}
-  catch(cause){error.value=cause instanceof Error?cause.message:'角色权限保存失败'}
+  catch(cause){error.value=formatApiError(cause)}
 }
 async function inspectEffective(){
   try{const data=await api<Record<string,unknown>>(`/api/v1/tenant/organization/employments/${employmentId.value}/effective-permissions`);effectiveResult.value=JSON.stringify(data,null,2)}
-  catch(cause){error.value=cause instanceof Error?cause.message:'读取有效权限失败'}
+  catch(cause){error.value=formatApiError(cause)}
 }
 async function saveLocalData(id:string){
   try{await api('/api/v1/tenant/organization/company-group-master/'+id,'PUT',{companyId:companyId.value,localData:JSON.parse(localDataJson.value)});message.value='企业补充信息已保存';await load()}
-  catch(cause){error.value=cause instanceof Error?cause.message:'企业补充信息保存失败'}
+  catch(cause){error.value=formatApiError(cause)}
 }
 async function requestGroupMaster(id:string){
   try{await api(`/api/v1/tenant/organization/group-master/${id}/request`,'POST',{companyId:companyId.value});message.value='企业启用申请已提交'}
-  catch(cause){error.value=cause instanceof Error?cause.message:'申请失败'}
+  catch(cause){error.value=formatApiError(cause)}
 }
 async function approveGroupMaster(id:string){
   try{await api('/api/v1/tenant/organization/group-master-requests/'+id+'/approve','POST',{});message.value='集团档案申请已审批';await load()}
-  catch(cause){error.value=cause instanceof Error?cause.message:'集团档案审批失败'}
+  catch(cause){error.value=formatApiError(cause)}
 }
 async function enableGroupMaster(id:string){
   try{await api(`/api/v1/tenant/organization/group-master/${id}/enable`,'POST',{companyId:companyId.value});message.value='集团档案已在企业启用';await load()}
-  catch(cause){error.value=cause instanceof Error?cause.message:'启用失败'}
+  catch(cause){error.value=formatApiError(cause)}
 }
 watch(resource,()=>{showCreateForm.value=false;resetForm();void load()})
 onMounted(()=>{resetForm();void load()})

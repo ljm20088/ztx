@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { ZAlert, ZButton } from '@ztx/ui'
+import { useRouter } from 'vue-router'
+import { ApiRequestError, formatApiError, requestJson } from '../api'
 
 type AuditEvent = {
   id: string
@@ -12,6 +14,7 @@ type AuditEvent = {
   tenantName?: string | null
   occurredAt: string
 }
+const router = useRouter()
 const events = ref<AuditEvent[]>([])
 const loading = ref(false)
 const error = ref('')
@@ -19,11 +22,10 @@ async function refresh() {
   loading.value = true
   error.value = ''
   try {
-    const response = await fetch('/api/v1/platform/audit', { credentials: 'include', cache: 'no-store' })
-    if (!response.ok) throw new Error('安全审计记录读取失败')
-    events.value = await response.json() as AuditEvent[]
+    events.value = await requestJson<AuditEvent[]>('/api/v1/platform/audit', { cache: 'no-store' })
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '安全审计记录读取失败'
+    if (cause instanceof ApiRequestError && cause.status === 401) await router.replace('/platform/login')
+    error.value = formatApiError(cause)
   } finally {
     loading.value = false
   }

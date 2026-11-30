@@ -3,7 +3,7 @@ import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { ZAlert, ZButton, ZFormField, ZInput } from '@ztx/ui'
 import { useWorkspaceStore } from '../stores/workspace'
-import { requestJson, formatApiError } from '../api'
+import { ApiRequestError, requestJson, formatApiError } from '../api'
 
 type Field = {
   name: string; label?: string; type: string; required?: boolean; readOnly?: boolean
@@ -66,11 +66,16 @@ const fields = computed(() => {
 const docstatus = computed(() => Number(document.docstatus ?? 0))
 
 async function request<T>(path: string, method = 'GET', payload?: unknown): Promise<T> {
-  return requestJson<T>(path, {
-    method,
-    headers: payload ? { 'content-type': 'application/json' } : undefined,
-    body: payload ? JSON.stringify(payload) : undefined,
-  })
+  try {
+    return await requestJson<T>(path, {
+      method,
+      headers: payload === undefined ? undefined : { 'content-type': 'application/json' },
+      body: payload === undefined ? undefined : JSON.stringify(payload),
+    })
+  } catch (cause) {
+    if (cause instanceof ApiRequestError && cause.status === 401) await router.replace('/tenant/login')
+    throw cause
+  }
 }
 
 function initializeDefaults() {
