@@ -283,7 +283,7 @@ async function runAction(action: 'submit' | 'cancel' | 'void') {
   }
 }
 watch([doctype, documentId], () => { if (route.path === instancePath) void load() })
-onActivated(() => { if (route.fullPath === instanceFullPath) void load() })
+onActivated(() => { if (route.path === instancePath) void load() })
 onMounted(() => {
   const protectUnload = (event: BeforeUnloadEvent) => {
     if (!isDirty.value) return
