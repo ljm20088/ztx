@@ -4,7 +4,7 @@ import java.util.UUID
 
 /** Stable API error envelope shared by HTTP modules and the server failure handler. */
 object ApiErrorContract {
-    const val TRACE_ID_HEADER = "X-Trace-Id"
+    const val TRACE_ID_HEADER = "x-trace-id"
 
     fun newTraceId(): String = UUID.randomUUID().toString()
 

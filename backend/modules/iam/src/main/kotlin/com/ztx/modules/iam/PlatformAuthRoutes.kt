@@ -103,7 +103,10 @@ class PlatformAuthRoutes(
                     .putHeader("content-type", "application/json")
                     .end(JsonObject().put("id", result.admin.id.toString())
                         .put("username", result.admin.username).put("mfaEnabled", result.admin.mfaEnabled).encode())
-            }.onFailure { fail(context, it, 401) }
+            }.onFailure { error ->
+                if (error is PlatformAuthenticationException) fail(context, error, 401)
+                else fail(context, error, 503)
+            }
     }
 
     private fun logout(context: RoutingContext) {

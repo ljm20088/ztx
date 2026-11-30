@@ -89,9 +89,12 @@ class HealthServer(
                 .putHeader("content-type", "application/json; charset=utf-8")
                 .putHeader("cache-control", "no-store")
                 .putHeader(ApiErrorContract.TRACE_ID_HEADER, traceId)
-                .end(JsonObject.mapFrom(ApiErrorContract.envelope(
-                    "NOT_FOUND", "API route not found", "请求的接口不存在或已变更", traceId, false
-                )).encode())
+                .end(JsonObject().put("error", JsonObject()
+                    .put("code", "NOT_FOUND")
+                    .put("message", "API route not found")
+                    .put("userMessage", "请求的接口不存在或已变更")
+                    .put("traceId", traceId)
+                    .put("retryable", false)).encode())
         }
         // Vue Router 使用 History 模式；无文件扩展名的页面路径回退到应用入口。
         router.route("/:section").handler { context ->

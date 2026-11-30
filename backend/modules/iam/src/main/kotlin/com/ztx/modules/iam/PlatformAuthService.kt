@@ -22,6 +22,7 @@ data class PlatformLogin(val sessionToken: String, val admin: PlatformAdmin)
 data class MfaEnrollment(val secret: String, val otpauthUri: String)
 data class PlatformPasswordResetResult(val success: Boolean, val reason: String)
 private data class LoginOutcome(val login: PlatformLogin?)
+class PlatformAuthenticationException : RuntimeException("账号、密码或动态验证码不正确")
 private data class AdminLookup(val admin: PlatformAdmin?)
 
 /** 平台控制面认证；身份和会话只保存在控制面数据库。 */
@@ -182,7 +183,7 @@ class PlatformAuthService(
                     }
                 }
         }.compose { result ->
-            if (result.login == null) Future.failedFuture("账号、密码或动态验证码不正确")
+            if (result.login == null) Future.failedFuture(PlatformAuthenticationException())
             else Future.succeededFuture(result.login)
         }
     }

@@ -14,6 +14,7 @@ const account=ref<{id:string;username:string;mfaEnabled?:boolean;kind:'platform'
 const navCollapsed=ref(localStorage.getItem('ztx-nav-collapsed')==='true'),collapsedMenuOpen=ref(false)
 const navRoot=ref<HTMLElement|null>(null),categoryButtons=new Map<string,HTMLButtonElement>(),moduleButtons=new Map<string,HTMLButtonElement>(),flyoutTop=ref(120)
 const collapsedMenuRef=ref<HTMLElement|null>(null),collapsedMenuTop=ref(10)
+let accountRefreshGeneration=0
 let closeTimer:ReturnType<typeof setTimeout>|undefined
 let accountCloseTimer:ReturnType<typeof setTimeout>|undefined
 let openedByHover=false
@@ -142,12 +143,16 @@ async function closeTab(path:string,event:Event){
  workspace.closeTab(path)
 }
 async function refreshAccount(){
- if(route.path==='/platform/login'||route.path==='/tenant/login'){account.value=null;return}
- const platform=route.path.startsWith('/platform/')
+ const generation=++accountRefreshGeneration
+ const requestedPath=route.path
+ if(isAuthRoute.value){account.value=null;return}
+ const platform=requestedPath.startsWith('/platform/')
  try{
   const result=await requestJson<{id:string;username:string;mfaEnabled?:boolean}>(platform?'/api/v1/platform/auth/me':'/api/v1/tenant/auth/me',{cache:'no-store'})
+  if(generation!==accountRefreshGeneration||route.path!==requestedPath)return
   account.value={...result,kind:platform?'platform':'tenant'}
  }catch(cause){
+  if(generation!==accountRefreshGeneration||route.path!==requestedPath)return
   account.value=null
   if(!(cause instanceof ApiRequestError&&cause.status===401))reportApiError(cause,'读取当前账户失败')
  }
@@ -170,7 +175,7 @@ async function logout(){
 function openAccountPage(path:string){accountMenuOpen.value=false;void router.push(path)}
 function toggleFullscreen(){if(!document.fullscreenElement)void document.documentElement.requestFullscreen?.();else void document.exitFullscreen?.()}
 function onGlobalKeydown(event:KeyboardEvent){if(event.key==='Escape'&&flyoutOpen.value){flyoutOpen.value=false;const id=openCategoryId.value;if(id)nextTick(()=>categoryButtons.get(id)?.focus())}}
-onMounted(()=>{isTouch.value=window.matchMedia('(pointer: coarse)').matches;window.addEventListener('keydown',onGlobalKeydown);void refreshAccount()})
+onMounted(()=>{isTouch.value=window.matchMedia('(pointer: coarse)').matches;window.addEventListener('keydown',onGlobalKeydown)})
 onBeforeUnmount(()=>{clearCloseTimer();clearAccountCloseTimer();window.removeEventListener('keydown',onGlobalKeydown)})
 </script>
 <template>

@@ -183,7 +183,7 @@ class TenantAuthService(private val databases: TenantDatabaseRegistry) {
                     }
                 }
             }
-        }.recover { Future.succeededFuture<Void>() }
+        }
 
     fun changePassword(principal:TenantPrincipal,currentToken:String,oldPassword:String,newPassword:String,ip:String?):Future<Void> {
         if(newPassword.length<8 || !newPassword.any(Char::isLetter) || !newPassword.any(Char::isDigit))
