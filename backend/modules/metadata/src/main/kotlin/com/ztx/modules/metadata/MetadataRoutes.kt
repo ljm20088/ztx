@@ -12,12 +12,14 @@ import io.vertx.sqlclient.SqlConnection
 import io.vertx.sqlclient.Tuple
 import java.security.MessageDigest
 import java.util.UUID
+import org.slf4j.LoggerFactory
 
 /**
  * 租户元数据管理 API。租户身份来自全局认证守卫，不接受请求体中的租户或数据库标识。
  * 平台级元数据不通过租户数据库 API 暴露；租户接口始终限定 scope=TENANT。
  */
 class MetadataRoutes(private val schemaMigrations: SchemaMigrationService = SchemaMigrationService()) {
+    private val logger = LoggerFactory.getLogger(MetadataRoutes::class.java)
     fun register(router: Router) {
         router.route("/api/v1/tenant/metadata/*").handler(BodyHandler.create().setBodyLimit(512 * 1024))
         router.get("/api/v1/tenant/metadata/doctypes").handler(::list)
@@ -38,7 +40,7 @@ class MetadataRoutes(private val schemaMigrations: SchemaMigrationService = Sche
                    ORDER BY doctype,version DESC"""
             ).execute().map { rows -> JsonArray(rows.map { it.toJson() }) }
         }.onSuccess { send(context, JsonObject().put("items", it)) }
-            .onFailure { fail(context, 503, "读取元数据定义失败") }
+            .onFailure { error -> failWithTrace(context, 503, "METADATA_LIST_UNAVAILABLE", "元数据列表暂时无法读取。请检查租户数据库连接和元数据表初始化状态。", error) }
     }
 
     private fun create(context: RoutingContext) = withMetadataAdmin(context) { principal ->
@@ -311,9 +313,21 @@ class MetadataRoutes(private val schemaMigrations: SchemaMigrationService = Sche
             .putHeader("content-type", "application/json; charset=utf-8").end(json.encode())
     }
 
+    private fun failWithTrace(context: RoutingContext, status: Int, code: String, userMessage: String, cause: Throwable) {
+        val traceId = UUID.randomUUID().toString()
+        logger.error("Metadata API failure code={} traceId={} path={}", code, traceId, context.request().path(), cause)
+        send(context, JsonObject().put("error", JsonObject()
+            .put("code", code)
+            .put("message", userMessage)
+            .put("userMessage", userMessage)
+            .put("traceId", traceId)
+            .put("retryable", status == 503)), status)
+    }
+
     private fun fail(context: RoutingContext, status: Int, message: String) {
         send(context, JsonObject().put("error", JsonObject()
-            .put("code", "METADATA_REQUEST_FAILED").put("message", message)), status)
+            .put("code", "METADATA_REQUEST_FAILED").put("message", message)
+            .put("userMessage", message).put("retryable", status == 503)), status)
     }
 
     private data class MetadataWriteResult(val id: UUID, val version: Int, val checksum: String)
