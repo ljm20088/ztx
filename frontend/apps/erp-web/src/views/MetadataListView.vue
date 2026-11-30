@@ -41,21 +41,11 @@ const columns = computed(() => visibleFields.value.map(field => ({
 })))
 
 async function request<T>(path: string, method = 'GET', payload?: unknown): Promise<T> {
-  const response = await fetch(path, {
-    method, credentials: 'include',
+  return requestJson<T>(path, {
+    method,
     headers: payload ? { 'content-type': 'application/json' } : undefined,
     body: payload ? JSON.stringify(payload) : undefined,
   })
-  let data: any
-  try { data = await response.json() } catch { data = null }
-  if (!response.ok) {
-    const detail = data?.error ?? data
-    const message = detail?.userMessage ?? detail?.message ??
-      (response.status === 503 ? '服务暂时不可用，请检查后端和数据库连接后重试' : '请求失败（HTTP ' + response.status + '）')
-    const trace = detail?.traceId ? '（错误编号：' + detail.traceId + '）' : ''
-    throw new Error(message + trace)
-  }
-  return data as T
 }
 
 async function load() {
