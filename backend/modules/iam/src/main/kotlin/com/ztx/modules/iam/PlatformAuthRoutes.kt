@@ -176,14 +176,15 @@ class PlatformAuthRoutes(
 
     private fun fail(context: RoutingContext, error: Throwable, status: Int) {
         if (context.response().ended()) return
-        val traceId = java.util.UUID.randomUUID().toString()
+        val traceId = ApiErrorContract.newTraceId()
         val code = if (status >= 500) "PLATFORM_AUTH_UNAVAILABLE" else "PLATFORM_AUTH_REJECTED"
-        val message = error.message ?: "Authentication request failed"
+        val message = if (status >= 500) "Platform authentication operation failed" else error.message ?: "Authentication request failed"
         val userMessage = if (status >= 500) "认证服务暂不可用，请稍后重试" else (error.message ?: "认证请求被拒绝")
         if (status >= 500) System.getLogger(PlatformAuthRoutes::class.java.name).log(
             System.Logger.Level.ERROR, "Platform auth failure code=$code traceId=$traceId", error)
         context.response().setStatusCode(status).putHeader("cache-control", "no-store")
             .putHeader("content-type", "application/json")
+            .putHeader(ApiErrorContract.TRACE_ID_HEADER, traceId)
             .end(JsonObject.mapFrom(ApiErrorContract.envelope(code, message, userMessage, traceId, status >= 500)).encode())
     }
 }

@@ -22,6 +22,6 @@ All API errors use the same JSON envelope and preserve the HTTP status:
 - \`retryable\` indicates whether retry may be appropriate. It does not make non-idempotent writes safe to replay.
 - \`details\` is optional structured information (field diagnostics, conflict context); never include secrets.
 
-The frontend shared API layer unwraps the envelope, classifies network/proxy failures, and formats trace IDs. Views retain contextual inline feedback; uncaught application failures use the global notification. Server-side 5xx failures are logged with the same trace ID.
+The `@ztx/api-client` workspace package is the only frontend HTTP/error parser. Views retain contextual inline feedback with the error reference; uncaught application failures use the global notification, which shows status, code, retry guidance and a copyable trace ID. The Vite proxy emits the same envelope when Vert.x cannot be reached. Server-side 5xx failures are logged with the same trace ID and never expose raw SQL/driver exception text.
 
 Initial coverage: Vite proxy failures, shared frontend request handling, metadata-list database failures, and the Vert.x global failure handler. Remaining route-specific handlers are being migrated to this contract.

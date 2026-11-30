@@ -25,12 +25,13 @@ data class TenantLogin(val sessionToken: String, val principal: TenantPrincipal)
 private data class TenantLoginOutcome(val login: TenantLogin?)
 private data class TenantPrincipalLookup(val principal: TenantPrincipal?)
 private data class TenantPasswordChangeOutcome(val changed: Boolean)
+class TenantAuthenticationException : RuntimeException("租户编码、账号或密码不正确")
 
 /** 租户管理员与业务用户共享租户数据库，但使用独立会话和审计主体。 */
 class TenantAuthService(private val databases: TenantDatabaseRegistry) {
     fun login(tenantCode:String,username:String,password:String,ip:String?,userAgent:String?):Future<TenantLogin> {
         val normalizedUsername=username.trim()
-        if(!normalizedUsername.matches(Regex("[A-Za-z0-9._-]{3,80}")))return Future.failedFuture("租户编码、账号或密码不正确")
+        if(!normalizedUsername.matches(Regex("[A-Za-z0-9._-]{3,80}")))return Future.failedFuture(TenantAuthenticationException())
         return databases.resolve(tenantCode).compose { tenantDatabase ->
             val attemptKey=AuthSupport.sha256("${tenantDatabase.tenant.id}|${ip ?: "unknown"}|${normalizedUsername.lowercase()}")
             tenantDatabase.database.withTransaction { connection ->
@@ -93,10 +94,10 @@ class TenantAuthService(private val databases: TenantDatabaseRegistry) {
                         }
                     }
             }.compose { result ->
-                if(result.login==null)Future.failedFuture("租户编码、账号或密码不正确")
+                if(result.login==null)Future.failedFuture(TenantAuthenticationException())
                 else Future.succeededFuture(result.login)
             }
-        }.recover { Future.failedFuture("租户编码、账号或密码不正确") }
+        }
     }
 
     fun authenticate(tenantCode:String,rawToken:String):Future<TenantPrincipal?> =
@@ -156,7 +157,10 @@ class TenantAuthService(private val databases: TenantDatabaseRegistry) {
                     }
                 }.map<TenantPrincipal?> { it }
             }
-        }.recover { Future.succeededFuture<TenantPrincipal?>(null) }
+        }.recover { error ->
+            if (error is IllegalArgumentException) Future.succeededFuture<TenantPrincipal?>(null)
+            else Future.failedFuture<TenantPrincipal?>(error)
+        }
 
     fun logout(tenantCode:String,rawToken:String,ip:String?=null):Future<Void> =
         databases.resolve(tenantCode).compose { tenantDatabase ->

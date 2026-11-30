@@ -104,7 +104,7 @@ class TenantOrganizationRoutes {
             } else connection.query(query).execute()
             result.map { rows -> JsonArray(rows.map { it.toJson() }) }
         }.onSuccess { send(context,JsonObject().put("items",it)) }
-            .onFailure { fail(context,503,"读取管理数据失败") }
+            .onFailure { error -> fail(context,503,"读取管理数据暂时不可用，请稍后重试",error) }
     }
 
     private fun create(context: RoutingContext) = withAdmin(context) { principal ->
@@ -507,7 +507,7 @@ class TenantOrganizationRoutes {
         }.onSuccess { companyIds ->
             if(companyIds.isEmpty())fail(context,403,"缺少组织管理权限或任职已失效")
             else action(principal.copy(companyIds=companyIds))
-        }.onFailure { fail(context,503,"组织管理权限校验失败") }
+        }.onFailure { error -> fail(context,503,"组织管理权限暂时无法校验，请稍后重试",error) }
     }
 
     private fun companyAllowed(principal:TenantPrincipal,companyId:UUID?) =
@@ -560,12 +560,17 @@ class TenantOrganizationRoutes {
         context.response().setStatusCode(status).putHeader("cache-control","no-store")
             .putHeader("content-type","application/json; charset=utf-8").end(json.encode())
     }
-    private fun fail(context:RoutingContext,status:Int,message:String) {
+    private fun fail(context:RoutingContext,status:Int,message:String,cause:Throwable?=null) {
         if(context.response().ended())return
-        val traceId = java.util.UUID.randomUUID().toString()
+        val traceId = ApiErrorContract.newTraceId()
         val code = when (status) { 400 -> "BAD_REQUEST"; 401 -> "AUTHENTICATION_REQUIRED"; 403 -> "FORBIDDEN"; 404 -> "NOT_FOUND"; 409 -> "CONFLICT"; else -> "ORGANIZATION_REQUEST_FAILED" }
+        if(status>=500)System.getLogger(TenantOrganizationRoutes::class.java.name).log(
+            System.Logger.Level.ERROR,"Organization management failure code=$code traceId=$traceId",cause)
         context.response().setStatusCode(status).putHeader("cache-control","no-store")
             .putHeader("content-type","application/json; charset=utf-8")
-            .end(JsonObject.mapFrom(ApiErrorContract.envelope(code,message,message,traceId,status>=500)).encode())
+            .putHeader(ApiErrorContract.TRACE_ID_HEADER,traceId)
+            .end(JsonObject.mapFrom(ApiErrorContract.envelope(
+                code,if(status>=500)"Organization management operation failed" else message,
+                message,traceId,status>=500)).encode())
     }
 }

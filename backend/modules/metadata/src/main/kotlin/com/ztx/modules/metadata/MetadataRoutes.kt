@@ -73,9 +73,12 @@ class MetadataRoutes(private val schemaMigrations: SchemaMigrationService = Sche
             send(context, JsonObject().put("id", result.id.toString()).put("doctype", doctype)
                 .put("version", result.version).put("status", "DRAFT").put("checksum", result.checksum), 201)
         }.onFailure { error ->
-            if (error is MetadataValidationException) validationFailure(context, error.diagnostics)
-            else fail(context, if (error.message?.contains("duplicate key") == true) 409 else 400,
-                if (error.message?.contains("duplicate key") == true) "DocType 已存在" else "创建元数据草稿失败")
+            when {
+                error is MetadataValidationException -> validationFailure(context, error.diagnostics)
+                error.message?.contains("duplicate key") == true -> fail(context, 409, "DocType 已存在")
+                error is IllegalArgumentException -> fail(context, 400, "元数据定义参数不正确")
+                else -> failWithTrace(context, 500, "METADATA_CREATE_FAILED", "创建元数据草稿失败，请稍后重试。", error)
+            }
         }
     }
 
@@ -118,8 +121,13 @@ class MetadataRoutes(private val schemaMigrations: SchemaMigrationService = Sche
             send(context, JsonObject().put("id", result.id.toString()).put("doctype", doctype)
                 .put("version", result.version).put("status", "DRAFT").put("checksum", result.checksum))
         }.onFailure { error ->
-            if (error is MetadataValidationException) validationFailure(context, error.diagnostics)
-            else fail(context, 409, error.message ?: "更新元数据草稿失败")
+            when {
+                error is MetadataValidationException -> validationFailure(context, error.diagnostics)
+                error.message?.contains("DocType 不存在") == true -> fail(context, 404, "DocType 不存在")
+                error.message?.contains("不可直接修改") == true -> fail(context, 409, "已发布定义不可直接修改，请复制为新版本后编辑")
+                error is IllegalArgumentException -> fail(context, 400, "元数据定义参数不正确")
+                else -> failWithTrace(context, 500, "METADATA_UPDATE_FAILED", "更新元数据草稿失败，请稍后重试。", error)
+            }
         }
     }
 
@@ -165,8 +173,12 @@ class MetadataRoutes(private val schemaMigrations: SchemaMigrationService = Sche
             }
         }.onSuccess { send(context, it) }
             .onFailure { error ->
-                val code = if (error is SchemaMigrationConflictException) 409 else 400
-                fail(context, code, error.message ?: "DocType 不存在或 Schema Migration 无法完成")
+                when {
+                    error is SchemaMigrationConflictException -> fail(context, 409, "Schema Migration 与当前数据库状态冲突")
+                    error.message?.contains("DocType 不存在") == true -> fail(context, 404, "DocType 不存在")
+                    error is IllegalArgumentException -> fail(context, 400, "元数据定义参数不正确")
+                    else -> failWithTrace(context, 500, "METADATA_VALIDATION_UNAVAILABLE", "元数据校验或数据库迁移失败，请稍后重试。", error)
+                }
             }
     }
 
@@ -194,7 +206,13 @@ class MetadataRoutes(private val schemaMigrations: SchemaMigrationService = Sche
         }.onSuccess { result ->
             send(context, JsonObject().put("id", result.id.toString()).put("doctype", doctype)
                 .put("version", result.version).put("status", "DRAFT").put("checksum", result.checksum), 201)
-        }.onFailure { fail(context, 409, it.message ?: "复制元数据版本失败") }
+        }.onFailure { error ->
+            when {
+                error.message?.contains("DocType 不存在") == true -> fail(context, 404, "DocType 不存在")
+                error.message?.contains("duplicate key") == true -> fail(context, 409, "元数据版本已存在")
+                else -> failWithTrace(context, 500, "METADATA_COPY_FAILED", "复制元数据版本失败，请稍后重试。", error)
+            }
+        }
     }
 
     private fun getLatest(context: RoutingContext) = withMetadataAdmin(context) { principal ->
@@ -212,7 +230,9 @@ class MetadataRoutes(private val schemaMigrations: SchemaMigrationService = Sche
                 row.remove("definition_json")
                 send(context, row)
             }
-        }.onFailure { fail(context, 503, "读取元数据定义失败") }
+        }.onFailure { error ->
+            failWithTrace(context, 503, "METADATA_DEFINITION_UNAVAILABLE", "元数据定义暂时无法读取，请稍后重试。", error)
+        }
     }
 
     private fun getVersion(context: RoutingContext) = withMetadataAdmin(context) { principal ->
@@ -231,7 +251,9 @@ class MetadataRoutes(private val schemaMigrations: SchemaMigrationService = Sche
                 row.remove("definition_json")
                 send(context, row)
             }
-        }.onFailure { fail(context, 503, "读取元数据版本失败") }
+        }.onFailure { error ->
+            failWithTrace(context, 503, "METADATA_VERSION_UNAVAILABLE", "元数据版本暂时无法读取，请稍后重试。", error)
+        }
     }
 
     private fun history(context: RoutingContext) = withMetadataAdmin(context) { principal ->
@@ -242,7 +264,9 @@ class MetadataRoutes(private val schemaMigrations: SchemaMigrationService = Sche
                    ORDER BY changed_at DESC LIMIT 200"""
             ).execute(Tuple.of(context.pathParam("doctype"))).map { rows -> JsonArray(rows.map { it.toJson() }) }
         }.onSuccess { send(context, JsonObject().put("items", it)) }
-            .onFailure { fail(context, 503, "读取元数据变更历史失败") }
+            .onFailure { error ->
+                failWithTrace(context, 503, "METADATA_HISTORY_UNAVAILABLE", "元数据变更历史暂时无法读取，请稍后重试。", error)
+            }
     }
 
     private fun loadDefinitions(connection: SqlConnection): Future<Map<String, JsonObject>> =
@@ -287,7 +311,10 @@ class MetadataRoutes(private val schemaMigrations: SchemaMigrationService = Sche
             ).execute(Tuple.of(principal.userId)).map { rows -> rows.first().getBoolean("allowed") }
         }.onSuccess { allowed ->
             if (allowed) action(principal) else fail(context, 403, "缺少元数据管理权限")
-        }.onFailure { fail(context, 503, "元数据管理权限校验失败") }
+        }.onFailure { error ->
+            failWithTrace(context, 503, "METADATA_PERMISSION_CHECK_UNAVAILABLE",
+                "元数据管理权限暂时无法校验，请稍后重试。", error)
+        }
     }
 
     /** 租户/数据库路由只允许来自 TenantPrincipal，拒绝客户端伪造路由字段。 */
@@ -303,9 +330,11 @@ class MetadataRoutes(private val schemaMigrations: SchemaMigrationService = Sche
             .joinToString("") { "%02x".format(it) }
 
     private fun validationFailure(context: RoutingContext, diagnostics: List<MetadataDiagnostic>) {
+        val traceId = ApiErrorContract.newTraceId()
+        context.response().putHeader(ApiErrorContract.TRACE_ID_HEADER, traceId)
         send(context, JsonObject.mapFrom(ApiErrorContract.envelope(
             "METADATA_VALIDATION_FAILED", "Metadata definition validation failed", "元数据定义校验失败",
-            UUID.randomUUID().toString(), false, JsonArray(diagnostics.map { it.toJson() })
+            traceId, false, JsonArray(diagnostics.map { it.toJson() })
         )), 422)
     }
 
@@ -316,17 +345,20 @@ class MetadataRoutes(private val schemaMigrations: SchemaMigrationService = Sche
     }
 
     private fun failWithTrace(context: RoutingContext, status: Int, code: String, userMessage: String, cause: Throwable) {
-        val traceId = UUID.randomUUID().toString()
+        val traceId = ApiErrorContract.newTraceId()
         logger.log(System.Logger.Level.ERROR, "Metadata API failure code=$code traceId=$traceId path=${context.request().path()}", cause)
-        send(context, JsonObject.mapFrom(ApiErrorContract.envelope(code, cause.message ?: userMessage,
-            userMessage, traceId, status == 503)), status)
+        context.response().putHeader(ApiErrorContract.TRACE_ID_HEADER, traceId)
+        send(context, JsonObject.mapFrom(ApiErrorContract.envelope(code, "Metadata operation failed",
+            userMessage, traceId, status >= 500)), status)
     }
 
     private fun fail(context: RoutingContext, status: Int, message: String) {
-        val traceId = UUID.randomUUID().toString()
+        val traceId = ApiErrorContract.newTraceId()
+        context.response().putHeader(ApiErrorContract.TRACE_ID_HEADER, traceId)
         send(context, JsonObject.mapFrom(ApiErrorContract.envelope(
             when (status) { 400 -> "BAD_REQUEST"; 401 -> "AUTHENTICATION_REQUIRED"; 403 -> "FORBIDDEN"; 404 -> "NOT_FOUND"; 409 -> "CONFLICT"; 422 -> "VALIDATION_FAILED"; 503 -> "SERVICE_UNAVAILABLE"; else -> "METADATA_REQUEST_FAILED" },
-            message, message, traceId, status >= 500
+            if (status >= 500) "Metadata request failed" else message,
+            message, traceId, status >= 500
         )), status)
     }
 

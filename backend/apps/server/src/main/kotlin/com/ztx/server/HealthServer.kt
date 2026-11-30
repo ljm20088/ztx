@@ -16,7 +16,6 @@ import io.vertx.core.json.JsonObject
 import io.vertx.ext.web.Router
 import io.vertx.ext.web.handler.StaticHandler
 import java.time.Instant
-import java.util.UUID
 
 class HealthServer(
     private val vertx: Vertx,
@@ -47,7 +46,7 @@ class HealthServer(
 
         router.route().failureHandler { context ->
             val status = context.statusCode().takeIf { it in 400..599 } ?: 500
-            val traceId = UUID.randomUUID().toString()
+            val traceId = ApiErrorContract.newTraceId()
             val code = when (status) {
                 400 -> "BAD_REQUEST"
                 401 -> "AUTHENTICATION_REQUIRED"
@@ -57,13 +56,14 @@ class HealthServer(
                 422 -> "VALIDATION_FAILED"
                 else -> "INTERNAL_ERROR"
             }
-            val message = context.failure()?.message ?: "HTTP request failed"
+            val message = if (status >= 500) "Unhandled HTTP request failure" else context.failure()?.message ?: "HTTP request failed"
             val userMessage = if (status >= 500) "服务暂时不可用，请稍后重试" else "请求无法处理，请检查请求内容"
             if (status >= 500) logger.log(System.Logger.Level.ERROR,
                 "Unhandled HTTP failure code=$code traceId=$traceId path=${context.request().path()}", context.failure())
             context.response().setStatusCode(status)
                 .putHeader("content-type", "application/json; charset=utf-8")
                 .putHeader("cache-control", "no-store")
+                .putHeader(ApiErrorContract.TRACE_ID_HEADER, traceId)
                 .end(JsonObject.mapFrom(ApiErrorContract.envelope(code, message, userMessage, traceId, status >= 500)).encode())
         }
         router.get("/health/live").handler { context ->
@@ -84,10 +84,14 @@ class HealthServer(
         }
         // 未注册的 API 路径保持 404，不能错误地回退成前端 index.html。
         router.route("/api/*").handler { context ->
+            val traceId = ApiErrorContract.newTraceId()
             context.response().setStatusCode(404)
                 .putHeader("content-type", "application/json; charset=utf-8")
-                .end(JsonObject().put("error", JsonObject().put("code", "NOT_FOUND")
-                    .put("message", "接口不存在")).encode())
+                .putHeader("cache-control", "no-store")
+                .putHeader(ApiErrorContract.TRACE_ID_HEADER, traceId)
+                .end(JsonObject.mapFrom(ApiErrorContract.envelope(
+                    "NOT_FOUND", "API route not found", "请求的接口不存在或已变更", traceId, false
+                )).encode())
         }
         // Vue Router 使用 History 模式；无文件扩展名的页面路径回退到应用入口。
         router.route("/:section").handler { context ->

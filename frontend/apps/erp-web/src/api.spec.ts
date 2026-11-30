@@ -22,10 +22,12 @@ describe('shared API error handling', () => {
     await expect(requestJson('/api/test')).rejects.toBeInstanceOf(ApiRequestError)
     await expect(requestJson('/api/test')).rejects.toMatchObject({ detail: { code: 'HTTP_ERROR', retryable: true } })
   })
-  it('formats the user message separately from the trace reference', () => {
-    expect(formatApiError(new ApiRequestError(500, {
+  it('formats the user message and trace reference for inline errors', () => {
+    const error = new ApiRequestError(500, {
       code: 'INTERNAL', message: 'detail', userMessage: '操作失败', traceId: 'abc', retryable: true,
-    }))).toBe('操作失败')
+    })
+    expect(formatApiError(error)).toBe('操作失败（错误编号：abc）')
+    expect(formatApiError(error, false)).toBe('操作失败')
   })
   it('supports empty 204 responses and merges Headers instances', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))

@@ -34,7 +34,7 @@ class TenantLifecycleRoutes(
                     tenants.forEach { items.add(toJson(it)) }
                     context.response().putHeader("content-type", "application/json")
                         .end(JsonObject().put("items", items).encode())
-                }.onFailure { fail(context, 503) }
+                }.onFailure { error -> fail(context, 503, cause = error) }
             }
         }
         router.post("/api/v1/platform/tenants").handler { context ->
@@ -84,7 +84,7 @@ class TenantLifecycleRoutes(
         }
         authService.authenticate(token).onSuccess { admin ->
             if (admin == null) fail(context, 401) else action(admin)
-        }.onFailure { fail(context, 503) }
+        }.onFailure { error -> fail(context, 503, cause = error) }
     }
 
     private fun withTenantAdmin(context: RoutingContext, action: (PlatformAdmin, UUID) -> Unit) =
@@ -98,7 +98,7 @@ class TenantLifecycleRoutes(
         .put("status", tenant.status).put("databaseName", tenant.databaseName)
         .put("lastError", tenant.lastError)
 
-    private fun fail(context: RoutingContext, status: Int, detail: String? = null) {
+    private fun fail(context: RoutingContext, status: Int, detail: String? = null, cause: Throwable? = null) {
         if (context.response().ended()) return
         val message = detail?.takeIf { status < 500 } ?: when (status) {
             401 -> "未登录或会话已失效"
@@ -106,10 +106,16 @@ class TenantLifecycleRoutes(
             409 -> "租户状态不允许此操作"
             else -> "租户服务暂不可用"
         }
-        val traceId = UUID.randomUUID().toString()
+        val traceId = ApiErrorContract.newTraceId()
         val code = when (status) { 400 -> "BAD_REQUEST"; 401 -> "AUTHENTICATION_REQUIRED"; 403 -> "FORBIDDEN"; 409 -> "CONFLICT"; else -> "TENANT_REQUEST_FAILED" }
+        if (status >= 500) System.getLogger(TenantLifecycleRoutes::class.java.name).log(
+            System.Logger.Level.ERROR, "Tenant lifecycle failure code=$code traceId=$traceId", cause)
         context.response().setStatusCode(status).putHeader("cache-control", "no-store")
             .putHeader("content-type", "application/json")
-            .end(JsonObject.mapFrom(ApiErrorContract.envelope(code, message, message, traceId, status >= 500)).encode())
+            .putHeader(ApiErrorContract.TRACE_ID_HEADER, traceId)
+            .end(JsonObject.mapFrom(ApiErrorContract.envelope(
+                code, if (status >= 500) "Tenant lifecycle operation failed" else message,
+                message, traceId, status >= 500
+            )).encode())
     }
 }

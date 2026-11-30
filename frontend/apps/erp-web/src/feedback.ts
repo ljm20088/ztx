@@ -39,7 +39,7 @@ export function reportApiError(cause: unknown, title = '请求未成功') {
   state.notice = {
     id,
     title,
-    message: formatApiError(cause),
+    message: formatApiError(cause, false),
     code: apiError?.detail.code ?? 'API_ERROR',
     traceId: apiError?.detail.traceId,
     status: apiError?.status,

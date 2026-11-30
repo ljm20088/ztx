@@ -51,7 +51,7 @@ function normalizeError(
     const message = typeof envelope.message === 'string' ? envelope.message : fallback
     const userMessage = typeof envelope.userMessage === 'string'
       ? envelope.userMessage
-      : fallback
+      : message || fallback
     return {
       code,
       message,
@@ -110,8 +110,13 @@ export async function requestJson<T>(input: RequestInfo | URL, init?: RequestIni
 }
 
 /** 只返回适合展示给用户的说明；错误编号由全局反馈组件单独展示。 */
-export function formatApiError(cause: unknown): string {
-  if (cause instanceof ApiClientError) return cause.detail.userMessage
+export function formatApiError(cause: unknown, includeTraceId = true): string {
+  if (cause instanceof ApiClientError) {
+    const message = cause.detail.userMessage
+    return includeTraceId && cause.detail.traceId
+      ? `${message}（错误编号：${cause.detail.traceId}）`
+      : message
+  }
   if (cause instanceof TypeError) {
     return '无法连接 ZTX API 服务。请确认后端服务已启动，并检查网络连接。'
   }

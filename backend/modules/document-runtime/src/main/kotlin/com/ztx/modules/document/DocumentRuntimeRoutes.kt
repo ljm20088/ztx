@@ -127,13 +127,17 @@ class DocumentRuntimeRoutes(private val dbProvider: DbProvider) {
 
     private fun fail(context: RoutingContext, status: Int, message: String, cause: Throwable? = null) {
         if (context.response().ended()) return
-        val traceId = java.util.UUID.randomUUID().toString()
+        val traceId = ApiErrorContract.newTraceId()
         val code = when (status) { 400 -> "BAD_REQUEST"; 401 -> "AUTHENTICATION_REQUIRED"; 403 -> "FORBIDDEN"; 409 -> "CONFLICT"; 422 -> "VALIDATION_FAILED"; else -> "DOCUMENT_REQUEST_FAILED" }
         val userMessage = if (status >= 500) "单据服务暂时不可用，请稍后重试" else message
         if (status >= 500) System.getLogger(DocumentRuntimeRoutes::class.java.name).log(
             System.Logger.Level.ERROR, "Document runtime failure code=$code traceId=$traceId", cause)
         context.response().setStatusCode(status).putHeader("cache-control", "no-store")
             .putHeader("content-type", "application/json; charset=utf-8")
-            .end(JsonObject.mapFrom(ApiErrorContract.envelope(code, message, userMessage, traceId, status >= 500)).encode())
+            .putHeader(ApiErrorContract.TRACE_ID_HEADER, traceId)
+            .end(JsonObject.mapFrom(ApiErrorContract.envelope(
+                code, if (status >= 500) "Document runtime operation failed" else message,
+                userMessage, traceId, status >= 500
+            )).encode())
     }
 }

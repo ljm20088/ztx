@@ -4,11 +4,15 @@ import java.util.UUID
 
 /** Stable API error envelope shared by HTTP modules and the server failure handler. */
 object ApiErrorContract {
+    const val TRACE_ID_HEADER = "X-Trace-Id"
+
+    fun newTraceId(): String = UUID.randomUUID().toString()
+
     fun envelope(
         code: String,
         message: String,
         userMessage: String = message,
-        traceId: String = UUID.randomUUID().toString(),
+        traceId: String = newTraceId(),
         retryable: Boolean = false,
         details: Any? = null
     ): Map<String, Any?> {
