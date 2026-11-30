@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ZAlert, ZButton, ZFormField, ZInput } from '@ztx/ui'
+import { requestJson, formatApiError } from '../api'
 
 const route=useRoute(),router=useRouter()
 const mode=ref<'login'|'setup'>('login')
@@ -17,12 +18,10 @@ async function submit(){
   const payload=mode.value==='setup'
    ?{tenantCode:tenantCode.value.trim(),token:setupToken.value.trim(),username:username.value.trim(),password:password.value}
    :{tenantCode:tenantCode.value.trim(),username:username.value.trim(),password:password.value}
-  const response=await fetch(endpoint,{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify(payload)})
-  const data=await response.json().catch(()=>null)
-  if(!response.ok)throw new Error(data?.error?.message??'登录失败，请检查企业编码和账号密码。')
+  await requestJson(endpoint,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)})
   const target=typeof route.query.redirect==='string'&&route.query.redirect.startsWith('/')&&!route.query.redirect.startsWith('//')&&!route.query.redirect.startsWith('/platform')?route.query.redirect:'/workspace'
   await router.replace(target)
- }catch(cause){error.value=cause instanceof Error?cause.message:'认证服务暂不可用'}
+ }catch(cause){error.value=formatApiError(cause)}
  finally{busy.value=false}
 }
 </script>

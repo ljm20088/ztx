@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ZAlert, ZButton, ZFormField, ZInput } from '@ztx/ui'
+import { requestJson, formatApiError } from '../api'
 
 const route = useRoute()
 const router = useRouter()
@@ -24,7 +25,7 @@ onMounted(async () => {
     canInitialize.value = status.canInitialize === true
     mfaEnabled.value = status.mfaEnabled === true
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '认证服务暂不可用'
+    error.value = formatApiError(cause)
   }
 })
 
