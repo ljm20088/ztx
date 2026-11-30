@@ -152,6 +152,11 @@ async function refreshAccount(){
   if(!(cause instanceof ApiRequestError&&cause.status===401))reportApiError(cause,'读取当前账户失败')
  }
 }
+async function copyErrorReference(){
+ const traceId=errorFeedback.notice?.traceId
+ if(!traceId)return
+ try{await navigator.clipboard.writeText(traceId)}catch(cause){console.warn('复制错误编号失败',cause)}
+}
 async function logout(){
  accountMenuError.value=''
  const platform=account.value?.kind==='platform'
@@ -373,7 +378,21 @@ onBeforeUnmount(()=>{clearCloseTimer();clearAccountCloseTimer();window.removeEve
     </div>
   </div>
   <RouterView v-else />
-  <div v-if="errorFeedback.notice" class="fixed bottom-4 right-4 z-[100] w-[min(420px,calc(100vw-2rem))] rounded-ztx-md border border-ztx-danger/30 bg-ztx-surface p-3 shadow-[var(--ztx-shadow-popover)]" role="alert" aria-live="assertive">
-    <div class="flex items-start gap-3"><div class="min-w-0 flex-1"><strong class="text-ztx-body text-ztx-danger">{{ errorFeedback.notice.title }}</strong><p class="mb-1 mt-1 text-ztx-caption text-ztx-text">{{ errorFeedback.notice.message }}</p><span v-if="errorFeedback.notice.code" class="text-ztx-caption text-ztx-muted">错误码：{{ errorFeedback.notice.code }}<span v-if="errorFeedback.notice.traceId"> · 错误编号：{{ errorFeedback.notice.traceId }}</span></span></div><button class="shrink-0 rounded px-2 text-ztx-muted hover:bg-ztx-surface-soft" aria-label="关闭错误提示" @click="dismissErrorNotice">×</button></div>
+  <div v-if="errorFeedback.notice" class="fixed bottom-4 right-4 z-[100] w-[min(440px,calc(100vw-2rem))] rounded-ztx-md border border-ztx-danger/30 bg-ztx-surface p-3 shadow-[var(--ztx-shadow-popover)]" role="alert" aria-live="assertive">
+    <div class="flex items-start gap-3">
+      <div class="min-w-0 flex-1">
+        <strong class="text-ztx-body text-ztx-danger">{{ errorFeedback.notice.title }}</strong>
+        <p class="mb-2 mt-1 text-ztx-caption text-ztx-text">{{ errorFeedback.notice.message }}</p>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-ztx-caption text-ztx-muted">
+          <span v-if="errorFeedback.notice.code">错误码：{{ errorFeedback.notice.code }}</span>
+          <span v-if="errorFeedback.notice.status">HTTP {{ errorFeedback.notice.status }}</span>
+          <span v-if="errorFeedback.notice.retryable">此操作可稍后重试</span>
+        </div>
+        <button v-if="errorFeedback.notice.traceId" class="mt-2 text-ztx-caption font-medium text-ztx-primary-strong hover:underline" @click="copyErrorReference">
+          复制错误编号：{{ errorFeedback.notice.traceId }}
+        </button>
+      </div>
+      <button class="shrink-0 rounded px-2 text-ztx-muted hover:bg-ztx-surface-soft" aria-label="关闭错误提示" @click="dismissErrorNotice">×</button>
+    </div>
   </div>
 </template>

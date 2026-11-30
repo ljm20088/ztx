@@ -185,6 +185,9 @@ importers:
 
   apps/erp-web:
     dependencies:
+      '@ztx/api-client':
+        specifier: workspace:*
+        version: link:../../packages/api-client
       '@ztx/design-tokens':
         specifier: workspace:*
         version: link:../../packages/design-tokens
