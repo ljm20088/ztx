@@ -14,7 +14,7 @@ export default defineConfig({
         configure(proxy) {
           proxy.on('error', (error, request, response) => {
             console.error('[ZTX Vite API proxy] backend unavailable:', request.url, error.message)
-            if (response && !response.headersSent) {
+            if (response && 'writeHead' in response && !response.headersSent) {
               response.writeHead(503, { 'content-type': 'application/json; charset=utf-8' })
               response.end(JSON.stringify({
                 error: {
