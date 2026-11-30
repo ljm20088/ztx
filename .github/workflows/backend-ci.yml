@@ -197,6 +197,7 @@ jobs:
           grep -F "/src/main.ts" /tmp/ztx-vite-home.html
           curl -fsS http://127.0.0.1:8080/health/ready | grep -F '"status":"READY"'
           api_status="$(curl -sS -o /tmp/ztx-proxy-api.json -w '%{http_code}' http://127.0.0.1:5173/api/v1/not-found)"
+          echo "Vite API proxy response: status=$api_status body=$(cat /tmp/ztx-proxy-api.json)"
           test "$api_status" = "401"
           grep -F "TENANT_AUTH_REQUIRED" /tmp/ztx-proxy-api.json
           ./ztx stop

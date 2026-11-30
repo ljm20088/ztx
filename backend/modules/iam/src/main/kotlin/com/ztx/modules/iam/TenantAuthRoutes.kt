@@ -149,11 +149,11 @@ class TenantAuthRoutes(
             System.Logger.Level.ERROR, "Tenant auth failure code=$code traceId=$traceId", cause)
         val diagnosticMessage = if (status >= 500) "Tenant authentication operation failed" else message
         val userMessage = if (status >= 500) "租户认证服务暂时不可用，请稍后重试" else message
+        val error = JsonObject().put("code", code).put("message", diagnosticMessage)
+            .put("userMessage", userMessage).put("traceId", traceId).put("retryable", status >= 500)
         context.response().setStatusCode(status).putHeader("cache-control", "no-store")
             .putHeader("content-type", "application/json")
             .putHeader(ApiErrorContract.TRACE_ID_HEADER, traceId)
-            .end(JsonObject.mapFrom(ApiErrorContract.envelope(
-                code, diagnosticMessage, userMessage, traceId, status >= 500
-            )).encode())
+            .end(JsonObject().put("error", error).encode())
     }
 }
