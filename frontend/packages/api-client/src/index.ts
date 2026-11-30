@@ -51,7 +51,7 @@ function normalizeError(
     const message = typeof envelope.message === 'string' ? envelope.message : fallback
     const userMessage = typeof envelope.userMessage === 'string'
       ? envelope.userMessage
-      : message || fallback
+      : status >= 500 ? fallback : message || fallback
     return {
       code,
       message,

@@ -44,14 +44,11 @@ async function submit() {
     const payload = mode.value === 'initialize'
       ? { username: username.value.trim(), password: password.value }
       : { username: username.value.trim(), password: password.value, totp: totp.value || undefined }
-    const response = await fetch(endpoint, {
+    await requestJson<unknown>(endpoint, {
       method: 'POST',
-      credentials: 'include',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(payload),
     })
-    const data = response.status === 204 ? null : await response.json()
-    if (!response.ok) throw new Error(data?.error?.message ?? '请求失败，请稍后重试')
     const target = typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/platform/') ? route.query.redirect : '/platform/admin'
     await router.replace(target)
   } catch (cause) {

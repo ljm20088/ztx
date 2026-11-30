@@ -11,6 +11,7 @@ import io.vertx.core.json.JsonArray
 import io.vertx.core.json.JsonObject
 import io.vertx.ext.web.Router
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.testcontainers.containers.PostgreSQLContainer
@@ -285,7 +286,10 @@ class MetadataManagementIntegrationTest {
             val error = JsonObject(response.body()).getJsonObject("error")
             assertEquals("METADATA_LIST_UNAVAILABLE", error.getString("code"))
             assertEquals("元数据列表暂时无法读取。请检查租户数据库连接和元数据表初始化状态。", error.getString("userMessage"))
+            assertEquals("Metadata operation failed", error.getString("message"))
+            assertFalse(error.getString("message").contains("missing_db"))
             assertTrue(error.getString("traceId").isNotBlank())
+            assertEquals(error.getString("traceId"), response.headers().firstValue("x-trace-id").orElse(null))
             assertTrue(error.getBoolean("retryable"))
         } finally {
             server.close().toCompletionStage().toCompletableFuture().get(20, TimeUnit.SECONDS)

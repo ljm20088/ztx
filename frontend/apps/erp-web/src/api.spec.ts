@@ -22,6 +22,18 @@ describe('shared API error handling', () => {
     await expect(requestJson('/api/test')).rejects.toBeInstanceOf(ApiRequestError)
     await expect(requestJson('/api/test')).rejects.toMatchObject({ detail: { code: 'HTTP_ERROR', retryable: true } })
   })
+  it('does not expose raw server exception messages when userMessage is missing', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      error: { code: 'INTERNAL_ERROR', message: 'password=secret SQL connection failed' },
+    }), { status: 500, headers: { 'content-type': 'application/json' } })))
+    try {
+      await requestJson('/api/test')
+      throw new Error('expected requestJson to reject')
+    } catch (cause) {
+      expect(formatApiError(cause)).toBe('ZTX 服务处理请求时发生错误，请稍后重试。')
+      expect(formatApiError(cause)).not.toContain('secret')
+    }
+  })
   it('formats the user message and trace reference for inline errors', () => {
     const error = new ApiRequestError(500, {
       code: 'INTERNAL', message: 'detail', userMessage: '操作失败', traceId: 'abc', retryable: true,
