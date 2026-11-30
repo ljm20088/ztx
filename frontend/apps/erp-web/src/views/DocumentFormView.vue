@@ -233,6 +233,8 @@ async function save() {
     Object.assign(document, result)
     savedSnapshot.value = currentSnapshot.value
     message.value = '单据已保存'
+    // 服务端保存已成功；允许随后执行新建单据到详情页的内部路由迁移。
+    writePending.value = false
     if (!requestedDocumentId && result.id) {
       const target = {
         path: '/developer/documents/' + encodeURIComponent(requestedDoctype) + '/' + encodeURIComponent(String(result.id)),
