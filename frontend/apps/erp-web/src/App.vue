@@ -145,20 +145,22 @@ async function refreshAccount(){
  if(route.path==='/platform/login'||route.path==='/tenant/login'){account.value=null;return}
  const platform=route.path.startsWith('/platform/')
  try{
-  const response=await fetch(platform?'/api/v1/platform/auth/me':'/api/v1/tenant/auth/me',{credentials:'include',cache:'no-store'})
-  account.value=response.ok?{...await response.json(),kind:platform?'platform':'tenant'}:null
- }catch{account.value=null}
+  const result=await requestJson<{id:string;username:string;mfaEnabled?:boolean}>(platform?'/api/v1/platform/auth/me':'/api/v1/tenant/auth/me',{cache:'no-store'})
+  account.value={...result,kind:platform?'platform':'tenant'}
+ }catch(cause){
+  account.value=null
+  if(!(cause instanceof ApiRequestError&&cause.status===401))reportApiError(cause,'读取当前账户失败')
+ }
 }
 async function logout(){
  accountMenuError.value=''
  const platform=account.value?.kind==='platform'
  try{
-  const response=await fetch(platform?'/api/v1/platform/auth/logout':'/api/v1/tenant/auth/logout',{method:'POST',credentials:'include'})
-  if(!response.ok&&response.status!==401)throw new Error('退出登录失败，请稍后重试')
+  await requestJson(platform?'/api/v1/platform/auth/logout':'/api/v1/tenant/auth/logout',{method:'POST'})
   account.value=null
   accountMenuOpen.value=false
   await router.replace(platform?'/platform/login':'/tenant/login')
- }catch(cause){accountMenuError.value=cause instanceof Error?cause.message:'退出登录失败'}
+ }catch(cause){accountMenuError.value=formatApiError(cause)}
 }
 function openAccountPage(path:string){accountMenuOpen.value=false;void router.push(path)}
 function toggleFullscreen(){if(!document.fullscreenElement)void document.documentElement.requestFullscreen?.();else void document.exitFullscreen?.()}
@@ -372,6 +374,6 @@ onBeforeUnmount(()=>{clearCloseTimer();clearAccountCloseTimer();window.removeEve
   </div>
   <RouterView v-else />
   <div v-if="errorFeedback.notice" class="fixed bottom-4 right-4 z-[100] w-[min(420px,calc(100vw-2rem))] rounded-ztx-md border border-ztx-danger/30 bg-ztx-surface p-3 shadow-[var(--ztx-shadow-popover)]" role="alert" aria-live="assertive">
-    <div class="flex items-start gap-3"><div class="min-w-0 flex-1"><strong class="text-ztx-body text-ztx-danger">{{ errorFeedback.notice.title }}</strong><p class="mb-1 mt-1 text-ztx-caption text-ztx-text">{{ errorFeedback.notice.message }}</p><span v-if="errorFeedback.notice.code" class="text-ztx-caption text-ztx-muted">错误码：{{ errorFeedback.notice.code }}</span></div><button class="shrink-0 rounded px-2 text-ztx-muted hover:bg-ztx-surface-soft" aria-label="关闭错误通知" @click="dismissErrorNotice">×</button></div>
+    <div class="flex items-start gap-3"><div class="min-w-0 flex-1"><strong class="text-ztx-body text-ztx-danger">{{ errorFeedback.notice.title }}</strong><p class="mb-1 mt-1 text-ztx-caption text-ztx-text">{{ errorFeedback.notice.message }}</p><span v-if="errorFeedback.notice.code" class="text-ztx-caption text-ztx-muted">错误码：{{ errorFeedback.notice.code }}<span v-if="errorFeedback.notice.traceId"> · 错误编号：{{ errorFeedback.notice.traceId }}</span></span></div><button class="shrink-0 rounded px-2 text-ztx-muted hover:bg-ztx-surface-soft" aria-label="关闭错误通知" @click="dismissErrorNotice">×</button></div>
   </div>
 </template>
