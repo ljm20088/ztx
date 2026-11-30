@@ -64,7 +64,7 @@ fun main(args: Array<String>) {
     val authService = PlatformAuthService(database, config.mfaEncryptionKey)
     val tenantService = TenantLifecycleService(vertx, database, config.database)
     val tenantRoutes = TenantLifecycleRoutes(authService, tenantService)
-    val tenantDatabases = TenantDatabaseRegistry(vertx, tenantService, config.database)
+    val tenantDatabases = TenantDatabaseRegistry(vertx, tenantService, config.database, migrateOnResolve = config.migrateOnStart)
     val tenantAuthService = TenantAuthService(tenantDatabases)
     val tenantAuthRoutes = TenantAuthRoutes(tenantAuthService, tenantService, config.secureCookies)
 

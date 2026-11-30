@@ -76,7 +76,24 @@ class TenantAuthIntegrationTest {
         val tenantB = provisionB.tenant
         lifecycle.initializeTenantAdmin("tenant_a", requireNotNull(provisionA.setupToken), "shared.admin", "TenantPass123").await()
         lifecycle.initializeTenantAdmin("tenant_b", requireNotNull(provisionB.setupToken), "shared.admin", "TenantPass123").await()
-        val registry = TenantDatabaseRegistry(vertx, lifecycle, config)
+        // 模拟较早创建的租户数据库：元数据管理迁移尚未执行。
+        DriverManager.getConnection(
+            "jdbc:postgresql://${config.host}:${config.port}/${tenantA.databaseName}", config.user, config.password
+        ).use { connection ->
+            connection.createStatement().use { statement ->
+                statement.execute("DROP TABLE meta.document_definition_history")
+                statement.execute("DROP TABLE meta.document_definition")
+                statement.executeUpdate("DELETE FROM public.flyway_schema_history WHERE version = '4'")
+            }
+        }
+        // Given 旧租户数据库缺少新增的元数据表，When 首次解析租户数据库，Then 开发模式应自动补齐迁移。
+        val registry = TenantDatabaseRegistry(vertx, lifecycle, config, migrateOnResolve = true)
+        val upgradedTenant = registry.resolve(tenantA.id).await()
+        val metadataTableExists = upgradedTenant.database.withTransaction { connection ->
+            connection.query("SELECT to_regclass('meta.document_definition') IS NOT NULL").execute()
+                .map { it.first().getBoolean(0) }
+        }.await()
+        assertTrue(metadataTableExists)
         val auth = TenantAuthService(registry)
 
         try {
