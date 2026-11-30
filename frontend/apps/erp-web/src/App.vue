@@ -184,7 +184,7 @@ onBeforeUnmount(()=>{clearCloseTimer();clearAccountCloseTimer();window.removeEve
           :aria-current="workspace.activePath === tab.path ? 'page' : undefined"
           @click="activateTab(tab.path)"
         >
-          <span>{{ tab.title }}</span>
+          <span class="min-w-0 truncate" :title="tab.title">{{ tab.title }}</span>
           <span v-if="tab.dirty" class="inline-block size-1.5 shrink-0 rounded-full bg-ztx-warning" aria-label="未保存修改" />
           <span
             v-if="tab.closable"
