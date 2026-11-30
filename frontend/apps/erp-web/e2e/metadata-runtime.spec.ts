@@ -540,7 +540,12 @@ test('切换同一表单组件中的另一张单据时保护未保存修改', as
   await expect(tabs.getByLabel('未保存修改')).toHaveCount(1)
 
   page.once('dialog', dialog => dialog.accept())
+  const secondDocumentResponse = page.waitForResponse(response =>
+    response.url().endsWith('/' + secondId) && response.status() === 200,
+  )
   await secondTab.click()
+  await secondDocumentResponse
+  await expect(page).toHaveURL(new RegExp(secondId))
   await expect(page.getByLabel('标题')).toHaveValue('第二张单据')
   await expect(tabs.getByLabel('未保存修改')).toHaveCount(0)
 })

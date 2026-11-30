@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { ZAlert, ZButton, ZFormField, ZInput } from '@ztx/ui'
 import { useWorkspaceStore } from '../stores/workspace'
@@ -12,6 +12,8 @@ type Field = {
 type Definition = { doctype: string; fields: Field[]; form?: { fields?: string[] } }
 type DocumentData = Record<string, unknown>
 const route = useRoute()
+// KeepAlive caches one form instance per workspace tab; only the active route instance may load data.
+const instanceFullPath = route.fullPath
 const router = useRouter()
 const workspace = useWorkspaceStore()
 const definition = ref<Definition | null>(null)
@@ -280,7 +282,8 @@ async function runAction(action: 'submit' | 'cancel' | 'void') {
     if (isCurrentFormRequest(identity)) busy.value = false
   }
 }
-watch([doctype, documentId], () => { void load() })
+watch([doctype, documentId], () => { if (route.fullPath === instanceFullPath) void load() })
+onActivated(() => { if (route.fullPath === instanceFullPath) void load() })
 onMounted(() => {
   const protectUnload = (event: BeforeUnloadEvent) => {
     if (!isDirty.value) return
@@ -288,7 +291,6 @@ onMounted(() => {
     event.returnValue = ''
   }
   window.addEventListener('beforeunload', protectUnload)
-  void load()
 })
 </script>
 
