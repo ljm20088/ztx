@@ -13,7 +13,7 @@ type Definition = { doctype: string; fields: Field[]; form?: { fields?: string[]
 type DocumentData = Record<string, unknown>
 const route = useRoute()
 // KeepAlive caches one form instance per workspace tab; only the active route instance may load data.
-const instanceFullPath = route.fullPath
+const instancePath = route.path
 const router = useRouter()
 const workspace = useWorkspaceStore()
 const definition = ref<Definition | null>(null)
@@ -282,7 +282,7 @@ async function runAction(action: 'submit' | 'cancel' | 'void') {
     if (isCurrentFormRequest(identity)) busy.value = false
   }
 }
-watch([doctype, documentId], () => { if (route.fullPath === instanceFullPath) void load() })
+watch([doctype, documentId], () => { if (route.path === instancePath) void load() })
 onActivated(() => { if (route.fullPath === instanceFullPath) void load() })
 onMounted(() => {
   const protectUnload = (event: BeforeUnloadEvent) => {
