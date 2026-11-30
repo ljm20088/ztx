@@ -154,7 +154,7 @@ test('元数据驱动列表可分页并打开动态单据表单', async ({ page 
 
   // And 从工作区标签返回列表时，筛选面板与搜索条件仍保留
   const tabs = page.getByRole('navigation', { name: '工作区标签' })
-  await tabs.locator('button.workspace-tab').filter({ hasText: '元数据列表' }).click()
+  await tabs.locator('button.workspace-tab').filter({ has: page.locator('span[title="元数据列表"]') }).click()
   await expect(page.getByPlaceholder('搜索列表字段')).toHaveValue('华东轴承')
   await expect(page.getByText('共 22 条')).toBeVisible()
 })
@@ -400,22 +400,23 @@ test('旧单据保存响应不能覆盖切换后的单据或清除新页面加�
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await saveStarted
 
-  // 保存请求尚未返回时离开脏表单，明确确认放弃当前编辑副本。
+  // 保存请求尚未返回时尝试切换，导航守卫必须阻止离开；请求本身不会被前端导航取消。
   page.once('dialog', dialog => dialog.accept())
-  await tabs.locator('button.workspace-tab').filter({ hasText: '元数据列表' }).click()
-  await page.getByRole('row').filter({ has: page.getByRole('cell', { name: '第二张单据', exact: true }) }).dblclick()
-  await secondDocumentStarted
-  await expect(page.getByLabel('标题')).toBeDisabled()
+  await tabs.locator('button.workspace-tab').filter({ has: page.locator('span[title="元数据列表"]') }).click()
+  await expect(page.getByLabel('标题')).toHaveValue('用户编辑中的第一张单据')
 
-  // 第一张单据的保存请求迟到返回时，不得写入第二张单据，也不得提前解除第二张单据的 busy 状态。
   const saveResponse = page.waitForResponse(response =>
     response.url().includes(`/documents/SaveRaceRecord/${firstId}`) && response.request().method() === 'PUT',
   )
   releaseSave()
   await saveResponse
-  await expect(page.getByLabel('标题')).toHaveValue('')
-  await expect(page.getByLabel('标题')).toBeDisabled()
+  await expect(page.getByLabel('标题')).toHaveValue('迟到的旧单据保存结果')
 
+  // 服务端确认保存完成后，才允许切换到第二张单据。
+  await tabs.locator('button.workspace-tab').filter({ has: page.locator('span[title="元数据列表"]') }).click()
+  await page.getByRole('row').filter({ has: page.getByRole('cell', { name: '第二张单据', exact: true }) }).dblclick()
+  await secondDocumentStarted
+  await expect(page.getByLabel('标题')).toBeDisabled()
   releaseSecondDocument()
   await expect(page.getByLabel('标题')).toHaveValue('第二张单据')
   await expect(page.getByLabel('标题')).toBeEnabled()
@@ -523,11 +524,11 @@ test('切换同一表单组件中的另一张单据时保护未保存修改', as
   await page.goto('/developer/lists/RouteGuardRecord')
   const tabs = page.getByRole('navigation', { name: '工作区标签' })
   await page.getByRole('row').filter({ has: page.getByRole('cell', { name: '第一张单据', exact: true }) }).dblclick()
-  const firstTab = tabs.locator('button.workspace-tab').filter({ hasText: firstId.slice(0, 8) })
+  const firstTab = tabs.locator('button.workspace-tab').filter({ has: page.locator(`span[title*="${firstId}"]`) })
   await expect(page.getByLabel('标题')).toHaveValue('第一张单据')
   await tabs.locator('button.workspace-tab').filter({ hasText: '元数据列表' }).click()
   await page.getByRole('row').filter({ has: page.getByRole('cell', { name: '第二张单据', exact: true }) }).dblclick()
-  const secondTab = tabs.locator('button.workspace-tab').filter({ hasText: secondId.slice(0, 8) })
+  const secondTab = tabs.locator('button.workspace-tab').filter({ has: page.locator(`span[title*="${secondId}"]`) })
   await expect(page.getByLabel('标题')).toHaveValue('第二张单据')
 
   // 直接在两个单据 Tab 间切换会复用同一个 Vue 组件，必须由 onBeforeRouteUpdate 保护。
