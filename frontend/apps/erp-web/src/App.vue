@@ -4,7 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { ZBell, ZChevronRight, ZCommand, ZMaximize2, ZUserRound, ZShieldCheck, ZX, ZIconButton, ZButton, ZAlert } from '@ztx/ui'
 import { menuModules, platformMenuModules, findFeature } from './navigation/menu'
 import { useWorkspaceStore } from './stores/workspace'
-const route=useRoute(),router=useRouter(),workspace=useWorkspaceStore()
+import { dismissErrorNotice, useErrorFeedback } from './feedback'
+const route=useRoute(),router=useRouter(),workspace=useWorkspaceStore(),errorFeedback=useErrorFeedback()
 const isAuthRoute=computed(()=>route.path==='/'||route.path==='/tenant/login'||route.path==='/platform/login')
 const isPlatformWorkspace=computed(()=>route.path.startsWith('/platform/')&&route.path!='/platform/login')
 const activeModuleId=ref('workspace'),openCategoryId=ref<string|null>('personal'),flyoutOpen=ref(false),isTouch=ref(false)
@@ -369,4 +370,7 @@ onBeforeUnmount(()=>{clearCloseTimer();clearAccountCloseTimer();window.removeEve
     </div>
   </div>
   <RouterView v-else />
+  <div v-if="errorFeedback.notice" class="fixed bottom-4 right-4 z-[100] w-[min(420px,calc(100vw-2rem))] rounded-ztx-md border border-ztx-danger/30 bg-ztx-surface p-3 shadow-[var(--ztx-shadow-popover)]" role="alert" aria-live="assertive">
+    <div class="flex items-start gap-3"><div class="min-w-0 flex-1"><strong class="text-ztx-body text-ztx-danger">{{ errorFeedback.notice.title }}</strong><p class="mb-1 mt-1 text-ztx-caption text-ztx-text">{{ errorFeedback.notice.message }}</p><span v-if="errorFeedback.notice.code" class="text-ztx-caption text-ztx-muted">错误码：{{ errorFeedback.notice.code }}</span></div><button class="shrink-0 rounded px-2 text-ztx-muted hover:bg-ztx-surface-soft" aria-label="关闭错误通知" @click="dismissErrorNotice">×</button></div>
+  </div>
 </template>
