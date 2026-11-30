@@ -4,7 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { ZBell, ZChevronRight, ZCommand, ZMaximize2, ZUserRound, ZShieldCheck, ZX, ZIconButton, ZButton, ZAlert } from '@ztx/ui'
 import { menuModules, platformMenuModules, findFeature } from './navigation/menu'
 import { useWorkspaceStore } from './stores/workspace'
-import { dismissErrorNotice, useErrorFeedback } from './feedback'
+import { dismissErrorNotice, reportApiError, useErrorFeedback } from './feedback'
+import { ApiRequestError, requestJson, formatApiError } from './api'
 const route=useRoute(),router=useRouter(),workspace=useWorkspaceStore(),errorFeedback=useErrorFeedback()
 const isAuthRoute=computed(()=>route.path==='/'||route.path==='/tenant/login'||route.path==='/platform/login')
 const isPlatformWorkspace=computed(()=>route.path.startsWith('/platform/')&&route.path!='/platform/login')

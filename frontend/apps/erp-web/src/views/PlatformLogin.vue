@@ -18,9 +18,7 @@ const busy = ref(false)
 
 onMounted(async () => {
   try {
-    const statusResponse = await fetch('/api/v1/platform/auth/status', { cache: 'no-store' })
-    if (!statusResponse.ok) throw new Error('无法读取平台初始化状态，请检查数据库连接和服务状态。')
-    const status = await statusResponse.json() as { initialized: boolean; canInitialize?: boolean; mfaEnabled?: boolean }
+    const status = await requestJson<{ initialized: boolean; canInitialize?: boolean; mfaEnabled?: boolean }>('/api/v1/platform/auth/status', { cache: 'no-store' })
     mode.value = status.initialized ? 'login' : 'initialize'
     canInitialize.value = status.canInitialize === true
     mfaEnabled.value = status.mfaEnabled === true
@@ -57,7 +55,7 @@ async function submit() {
     const target = typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/platform/') ? route.query.redirect : '/platform/admin'
     await router.replace(target)
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '认证服务暂不可用'
+    error.value = formatApiError(cause)
   } finally {
     busy.value = false
   }
