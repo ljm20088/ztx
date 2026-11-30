@@ -1,6 +1,7 @@
 package com.ztx.modules.iam
 
 import com.ztx.adapters.postgres.PgDatabase
+import com.ztx.adapters.postgres.FlywayMigrator
 import com.ztx.platform.common.DatabaseConfig
 import io.vertx.core.Future
 import io.vertx.core.Vertx
