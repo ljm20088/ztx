@@ -257,7 +257,13 @@ class MetadataManagementIntegrationTest {
             migrationLocations = "filesystem:" + Path.of(System.getProperty("ztx.projectDir")).resolve("database/tenant-migrations")
         )
         val vertx = Vertx.vertx()
-        val unavailableDatabase = PgDatabase(vertx, config.copy(database = "missing_db_" + UUID.randomUUID().toString().replace("-", "")))
+        val unavailableConfig = DatabaseConfig(
+            host = config.host, port = config.port,
+            database = "missing_db_" + UUID.randomUUID().toString().replace("-", ""),
+            user = config.user, password = config.password, poolSize = config.poolSize,
+            migrationLocations = config.migrationLocations
+        )
+        val unavailableDatabase = PgDatabase(vertx, unavailableConfig)
         val principal = TenantPrincipal(
             UUID.randomUUID(), "metadata-test", "missing-db", UUID.randomUUID(),
             "tenant.admin", "TENANT_ADMIN", unavailableDatabase
