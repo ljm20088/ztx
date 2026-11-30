@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ZAlert, ZButton, ZFormField, ZInput } from '@ztx/ui'
+import { ApiRequestError, formatApiError, requestJson } from '../api'
 
 const router = useRouter()
 const admin = ref<{ id: string; username: string; mfaEnabled: boolean } | null>(null)
@@ -13,46 +14,41 @@ const oldPassword = ref('')
 const newPassword = ref('')
 const confirmPassword = ref('')
 
-async function request(path: string, method = 'GET', payload?: unknown) {
-  const response = await fetch(path, {
-    method,
-    credentials: 'include',
-    headers: payload ? { 'content-type': 'application/json' } : undefined,
-    body: payload ? JSON.stringify(payload) : undefined,
-  })
-  if (response.status === 401) {
-    await router.replace('/platform/login')
-    throw new Error('登录会话已失效，请重新登录')
+async function request<T>(path: string, method = 'GET', payload?: unknown): Promise<T> {
+  try {
+    return await requestJson<T>(path, {
+      method,
+      headers: payload === undefined ? undefined : { 'content-type': 'application/json' },
+      body: payload === undefined ? undefined : JSON.stringify(payload),
+    })
+  } catch (cause) {
+    if (cause instanceof ApiRequestError && cause.status === 401) await router.replace('/platform/login')
+    throw cause
   }
-  if (!response.ok) {
-    const data = await response.json().catch(() => null)
-    throw new Error(data?.error?.message ?? '操作失败')
-  }
-  return response.status === 204 ? null : response.json()
 }
 
 onMounted(async () => {
-  try { admin.value = await request('/api/v1/platform/auth/me') }
-  catch (cause) { error.value = cause instanceof Error ? cause.message : '无法读取平台身份' }
+  try { admin.value = await request<{ id: string; username: string; mfaEnabled: boolean }>('/api/v1/platform/auth/me') }
+  catch (cause) { error.value = formatApiError(cause) }
 })
 
 async function beginMfa() {
   try {
-    enrollment.value = await request('/api/v1/platform/auth/mfa/enroll', 'POST')
+    enrollment.value = await request<{ secret: string; otpauthUri: string }>('/api/v1/platform/auth/mfa/enroll', 'POST')
     message.value = '请使用认证器扫描 URI 或手动录入密钥，再输入动态验证码完成启用。'
     error.value = ''
-  } catch (cause) { error.value = cause instanceof Error ? cause.message : '无法启用 MFA' }
+  } catch (cause) { error.value = formatApiError(cause) }
 }
 
 async function enableMfa() {
   try {
     await request('/api/v1/platform/auth/mfa/enable', 'POST', { code: code.value })
-    admin.value = await request('/api/v1/platform/auth/me')
+    admin.value = await request<{ id: string; username: string; mfaEnabled: boolean }>('/api/v1/platform/auth/me')
     enrollment.value = null
     code.value = ''
     message.value = '多因素认证已启用。'
     error.value = ''
-  } catch (cause) { error.value = cause instanceof Error ? cause.message : 'MFA 验证失败' }
+  } catch (cause) { error.value = formatApiError(cause) }
 }
 
 async function changePassword() {
@@ -67,7 +63,7 @@ async function changePassword() {
     confirmPassword.value = ''
     message.value = '密码已更新，其他活动会话已撤销。'
     error.value = ''
-  } catch (cause) { error.value = cause instanceof Error ? cause.message : '密码更新失败' }
+  } catch (cause) { error.value = formatApiError(cause) }
 }
 </script>
 

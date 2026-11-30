@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ZAlert, ZButton } from '@ztx/ui'
+import { useRouter } from 'vue-router'
+import { ApiRequestError, formatApiError, requestJson } from '../api'
 
 type LiveStatus = { status: string; service: string; version: string; startedAt: string }
 type ReadyStatus = { status: string; components: { database: string } }
 type WorkerInstance = { workerId: string; startedAt: string; lastSeenAt: string; status: 'UP' | 'DOWN' }
 
+const router = useRouter()
 const live = ref<LiveStatus | null>(null)
 const ready = ref<ReadyStatus | null>(null)
 const workers = ref<WorkerInstance[]>([])
@@ -17,20 +20,19 @@ async function refresh() {
   loading.value = true
   error.value = ''
   try {
-    const [liveResponse, readyResponse, workerResponse] = await Promise.all([
+    const [liveResponse, readyResponse] = await Promise.all([
       fetch('/health/live', { cache: 'no-store' }),
       fetch('/health/ready', { cache: 'no-store' }),
-      fetch('/api/v1/platform/operations/status', { credentials: 'include', cache: 'no-store' }),
     ])
     if (!liveResponse.ok) throw new Error('无法读取 Server 运行状态')
-    if (!workerResponse.ok) throw new Error('无法读取 Worker 运行状态')
     live.value = await liveResponse.json() as LiveStatus
     if (readyResponse.ok) ready.value = await readyResponse.json() as ReadyStatus
     else ready.value = { status: 'NOT_READY', components: { database: 'DOWN' } }
-    const workerStatus = await workerResponse.json() as { workers: WorkerInstance[] }
+    const workerStatus = await requestJson<{ workers: WorkerInstance[] }>('/api/v1/platform/operations/status', { cache: 'no-store' })
     workers.value = workerStatus.workers ?? []
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '运维状态读取失败'
+    if (cause instanceof ApiRequestError && cause.status === 401) await router.replace('/platform/login')
+    error.value = formatApiError(cause)
   } finally {
     loading.value = false
   }

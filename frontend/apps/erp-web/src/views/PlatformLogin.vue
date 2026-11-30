@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ZAlert, ZButton, ZFormField, ZInput } from '@ztx/ui'
+import { requestJson, formatApiError } from '../api'
 
 const route = useRoute()
 const router = useRouter()
@@ -17,14 +18,12 @@ const busy = ref(false)
 
 onMounted(async () => {
   try {
-    const statusResponse = await fetch('/api/v1/platform/auth/status', { cache: 'no-store' })
-    if (!statusResponse.ok) throw new Error('无法读取平台初始化状态，请检查数据库连接和服务状态。')
-    const status = await statusResponse.json() as { initialized: boolean; canInitialize?: boolean; mfaEnabled?: boolean }
+    const status = await requestJson<{ initialized: boolean; canInitialize?: boolean; mfaEnabled?: boolean }>('/api/v1/platform/auth/status', { cache: 'no-store' })
     mode.value = status.initialized ? 'login' : 'initialize'
     canInitialize.value = status.canInitialize === true
     mfaEnabled.value = status.mfaEnabled === true
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '认证服务暂不可用'
+    error.value = formatApiError(cause)
   }
 })
 
@@ -45,18 +44,15 @@ async function submit() {
     const payload = mode.value === 'initialize'
       ? { username: username.value.trim(), password: password.value }
       : { username: username.value.trim(), password: password.value, totp: totp.value || undefined }
-    const response = await fetch(endpoint, {
+    await requestJson<unknown>(endpoint, {
       method: 'POST',
-      credentials: 'include',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(payload),
     })
-    const data = response.status === 204 ? null : await response.json()
-    if (!response.ok) throw new Error(data?.error?.message ?? '请求失败，请稍后重试')
     const target = typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/platform/') ? route.query.redirect : '/platform/admin'
     await router.replace(target)
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '认证服务暂不可用'
+    error.value = formatApiError(cause)
   } finally {
     busy.value = false
   }
@@ -74,16 +70,16 @@ async function submit() {
         <h1 class="my-2 text-ztx-page-title text-ztx-text">{{ mode === 'login' ? '平台管理员登录' : '创建平台管理员' }}</h1>
       </div>
       <form v-if="mode === 'login' || canInitialize" data-testid="platform-auth-form" class="flex flex-col gap-[15px]" @submit.prevent="submit">
-        <ZFormField label="用户名" field-id="platform-username" required>
+        <ZFormField orientation="vertical" label="用户名" field-id="platform-username" required>
           <ZInput id="platform-username" v-model="username" autocomplete="username" required minlength="3" maxlength="80" placeholder="请输入平台管理员用户名" />
         </ZFormField>
-        <ZFormField label="密码" field-id="platform-password" required>
+        <ZFormField orientation="vertical" label="密码" field-id="platform-password" required>
           <ZInput id="platform-password" v-model="password" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" type="password" required minlength="8" placeholder="至少 8 位，包含字母和数字" />
         </ZFormField>
-        <ZFormField v-if="mode === 'initialize'" label="确认密码" field-id="confirm-password" required>
+        <ZFormField orientation="vertical" v-if="mode === 'initialize'" label="确认密码" field-id="confirm-password" required>
           <ZInput id="confirm-password" v-model="confirmPassword" autocomplete="new-password" type="password" required minlength="8" placeholder="请再次输入密码" />
         </ZFormField>
-        <ZFormField v-if="mode === 'login' && mfaEnabled" label="动态验证码" field-id="totp">
+        <ZFormField orientation="vertical" v-if="mode === 'login' && mfaEnabled" label="动态验证码" field-id="totp">
           <ZInput id="totp" v-model="totp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位验证码" />
         </ZFormField>
         <ZAlert v-if="error" tone="error" role="alert">{{ error }}</ZAlert>

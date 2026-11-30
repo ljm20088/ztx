@@ -46,6 +46,16 @@ class TenantAuthIntegrationTest {
     fun shouldIsolateSameNamedAccountsAndIgnoreClientTenantHints() {
         // Given：控制面和两个租户数据库均已迁移，两个租户使用相同管理员账号
         val projectDir = Path.of(System.getProperty("ztx.projectDir"))
+        val tenantMigrationSource = projectDir.resolve("database/tenant-migrations")
+        val legacyMigrationDir = java.nio.file.Files.createTempDirectory("ztx-legacy-tenant-migrations")
+        // 旧租户数据库只包含创建时已有的 V1–V3；V4 及之后的迁移在后续版本加入。
+        (1..3).forEach { version ->
+            val migrationFile = java.nio.file.Files.list(tenantMigrationSource).use { files ->
+                files.filter { it.fileName.toString().startsWith("V${version}__") }
+                    .findFirst().orElseThrow()
+            }
+            java.nio.file.Files.copy(migrationFile, legacyMigrationDir.resolve(migrationFile.fileName))
+        }
         val config = DatabaseConfig(
             host = postgres.host, port = postgres.firstMappedPort, database = postgres.databaseName,
             user = postgres.username, password = postgres.password, poolSize = 8,
@@ -56,7 +66,7 @@ class TenantAuthIntegrationTest {
         val control = PgDatabase(vertx, config)
         val lifecycle = TenantLifecycleService(
             vertx, control, config,
-            tenantMigrationLocations = "filesystem:${projectDir.resolve("database/tenant-migrations")}"
+            tenantMigrationLocations = "filesystem:${legacyMigrationDir}"
         )
         val adminId = UUID.randomUUID()
         DriverManager.getConnection(config.jdbcUrl, config.user, config.password).use { connection ->
@@ -76,7 +86,17 @@ class TenantAuthIntegrationTest {
         val tenantB = provisionB.tenant
         lifecycle.initializeTenantAdmin("tenant_a", requireNotNull(provisionA.setupToken), "shared.admin", "TenantPass123").await()
         lifecycle.initializeTenantAdmin("tenant_b", requireNotNull(provisionB.setupToken), "shared.admin", "TenantPass123").await()
-        val registry = TenantDatabaseRegistry(vertx, lifecycle, config)
+        // Given 旧租户数据库只执行过 V1–V3，When 首次解析租户数据库，Then 开发模式应补齐 V4 及后续迁移。
+        val registry = TenantDatabaseRegistry(
+            vertx, lifecycle, config, migrateOnResolve = true,
+            tenantMigrationLocations = "filesystem:${tenantMigrationSource}"
+        )
+        val upgradedTenant = registry.resolve(tenantA.id).await()
+        val metadataTableExists = upgradedTenant.database.withTransaction { connection ->
+            connection.query("SELECT to_regclass('meta.document_definition') IS NOT NULL").execute()
+                .map { it.first().getBoolean(0) }
+        }.await()
+        assertTrue(metadataTableExists)
         val auth = TenantAuthService(registry)
 
         try {

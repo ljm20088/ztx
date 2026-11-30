@@ -28,6 +28,12 @@ test('租户用户登录和会话失效后返回登录页', async ({ page }) => 
   // Given 用户尚未登录，访问租户工作区
   await page.goto('/workspace')
   await expect(page).toHaveURL(/tenant\/login/)
+  // 登录页标签应位于输入框上方，不使用业务单据的横向标签布局。
+  const tenantLabel = await page.getByText('企业编码', { exact: true }).boundingBox()
+  const tenantInput = await page.getByLabel('企业编码').boundingBox()
+  expect(tenantLabel).not.toBeNull()
+  expect(tenantInput).not.toBeNull()
+  expect(tenantLabel!.y + tenantLabel!.height).toBeLessThanOrEqual(tenantInput!.y + 1)
   await page.getByLabel('企业编码').fill('acme')
   await page.getByLabel('用户名').fill('tenant.admin')
   await page.getByLabel('密码').fill('TenantPass123')

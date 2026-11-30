@@ -16,19 +16,22 @@ data class TenantPrincipal(
     val database: PgDatabase,
     val isGroupAdmin: Boolean = false,
     val subjectType: String = "ADMIN",
-    val companyIds: Set<UUID> = emptySet()
+    val companyIds: Set<UUID> = emptySet(),
+    val bookIds: Set<UUID> = emptySet(),
+    val organizationUnitIds: Set<UUID> = emptySet()
 )
 
 data class TenantLogin(val sessionToken: String, val principal: TenantPrincipal)
 private data class TenantLoginOutcome(val login: TenantLogin?)
 private data class TenantPrincipalLookup(val principal: TenantPrincipal?)
 private data class TenantPasswordChangeOutcome(val changed: Boolean)
+class TenantAuthenticationException : RuntimeException("租户编码、账号或密码不正确")
 
 /** 租户管理员与业务用户共享租户数据库，但使用独立会话和审计主体。 */
 class TenantAuthService(private val databases: TenantDatabaseRegistry) {
     fun login(tenantCode:String,username:String,password:String,ip:String?,userAgent:String?):Future<TenantLogin> {
         val normalizedUsername=username.trim()
-        if(!normalizedUsername.matches(Regex("[A-Za-z0-9._-]{3,80}")))return Future.failedFuture("租户编码、账号或密码不正确")
+        if(!normalizedUsername.matches(Regex("[A-Za-z0-9._-]{3,80}")))return Future.failedFuture(TenantAuthenticationException())
         return databases.resolve(tenantCode).compose { tenantDatabase ->
             val attemptKey=AuthSupport.sha256("${tenantDatabase.tenant.id}|${ip ?: "unknown"}|${normalizedUsername.lowercase()}")
             tenantDatabase.database.withTransaction { connection ->
@@ -91,10 +94,10 @@ class TenantAuthService(private val databases: TenantDatabaseRegistry) {
                         }
                     }
             }.compose { result ->
-                if(result.login==null)Future.failedFuture("租户编码、账号或密码不正确")
+                if(result.login==null)Future.failedFuture(TenantAuthenticationException())
                 else Future.succeededFuture(result.login)
             }
-        }.recover { Future.failedFuture("租户编码、账号或密码不正确") }
+        }
     }
 
     fun authenticate(tenantCode:String,rawToken:String):Future<TenantPrincipal?> =
@@ -121,8 +124,43 @@ class TenantAuthService(private val databases: TenantDatabaseRegistry) {
                             tenantDatabase.database,row.getBoolean("is_group_admin"),row.getString("subject_type"))
                     })
                 }
+            }.compose { lookup ->
+                val principal = lookup.principal ?: return@compose Future.succeededFuture<TenantPrincipal?>(null)
+                tenantDatabase.database.withTransaction { connection ->
+                    if (principal.subjectType == "ADMIN") {
+                        connection.preparedQuery("SELECT id FROM org.company WHERE status='ACTIVE'").execute()
+                            .compose { companies ->
+                                connection.preparedQuery("SELECT id FROM org.book WHERE status='ACTIVE'").execute()
+                                    .compose { books ->
+                                        connection.preparedQuery("SELECT id FROM org.organization_unit WHERE status='ACTIVE'").execute()
+                                            .map { units ->
+                                                principal.copy(
+                                                    companyIds = companies.map { it.getUUID("id") }.toSet(),
+                                                    bookIds = books.map { it.getUUID("id") }.toSet(),
+                                                    organizationUnitIds = units.map { it.getUUID("id") }.toSet()
+                                                )
+                                            }
+                                    }
+                            }
+                    } else {
+                        connection.preparedQuery(
+                            """SELECT DISTINCT company_id,book_id,organization_unit_id FROM hr.employment
+                               WHERE user_id=$1 AND status='ACTIVE' AND starts_on<=CURRENT_DATE
+                                 AND (ends_on IS NULL OR ends_on>=CURRENT_DATE)"""
+                        ).execute(Tuple.of(principal.userId)).map { employments ->
+                            principal.copy(
+                                companyIds = employments.map { it.getUUID("company_id") }.toSet(),
+                                bookIds = employments.mapNotNull { it.getUUID("book_id") }.toSet(),
+                                organizationUnitIds = employments.mapNotNull { it.getUUID("organization_unit_id") }.toSet()
+                            )
+                        }
+                    }
+                }.map<TenantPrincipal?> { it }
             }
-        }.map { it.principal }.recover { Future.succeededFuture(null) }
+        }.recover { error ->
+            if (error is IllegalArgumentException) Future.succeededFuture<TenantPrincipal?>(null)
+            else Future.failedFuture<TenantPrincipal?>(error)
+        }
 
     fun logout(tenantCode:String,rawToken:String,ip:String?=null):Future<Void> =
         databases.resolve(tenantCode).compose { tenantDatabase ->
@@ -145,7 +183,7 @@ class TenantAuthService(private val databases: TenantDatabaseRegistry) {
                     }
                 }
             }
-        }.recover { Future.succeededFuture<Void>() }
+        }
 
     fun changePassword(principal:TenantPrincipal,currentToken:String,oldPassword:String,newPassword:String,ip:String?):Future<Void> {
         if(newPassword.length<8 || !newPassword.any(Char::isLetter) || !newPassword.any(Char::isDigit))

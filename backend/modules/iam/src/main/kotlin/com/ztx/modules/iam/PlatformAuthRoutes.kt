@@ -1,5 +1,7 @@
 package com.ztx.modules.iam
 
+import com.ztx.platform.common.ApiErrorContract
+
 import io.vertx.core.json.JsonObject
 import io.vertx.ext.web.Router
 import io.vertx.ext.web.RoutingContext
@@ -101,7 +103,10 @@ class PlatformAuthRoutes(
                     .putHeader("content-type", "application/json")
                     .end(JsonObject().put("id", result.admin.id.toString())
                         .put("username", result.admin.username).put("mfaEnabled", result.admin.mfaEnabled).encode())
-            }.onFailure { fail(context, it, 401) }
+            }.onFailure { error ->
+                if (error is PlatformAuthenticationException) fail(context, error, 401)
+                else fail(context, error, 503)
+            }
     }
 
     private fun logout(context: RoutingContext) {
@@ -174,10 +179,15 @@ class PlatformAuthRoutes(
 
     private fun fail(context: RoutingContext, error: Throwable, status: Int) {
         if (context.response().ended()) return
-        val message = if (status >= 500) "认证服务暂不可用" else (error.message ?: "认证请求被拒绝")
-        context.response().setStatusCode(status).putHeader("content-type", "application/json")
-            .end(JsonObject().put("error", JsonObject()
-                .put("code", if (status >= 500) "PLATFORM_AUTH_UNAVAILABLE" else "PLATFORM_AUTH_REJECTED")
-                .put("message", message)).encode())
+        val traceId = ApiErrorContract.newTraceId()
+        val code = if (status >= 500) "PLATFORM_AUTH_UNAVAILABLE" else "PLATFORM_AUTH_REJECTED"
+        val message = if (status >= 500) "Platform authentication operation failed" else error.message ?: "Authentication request failed"
+        val userMessage = if (status >= 500) "认证服务暂不可用，请稍后重试" else (error.message ?: "认证请求被拒绝")
+        if (status >= 500) System.getLogger(PlatformAuthRoutes::class.java.name).log(
+            System.Logger.Level.ERROR, "Platform auth failure code=$code traceId=$traceId", error)
+        context.response().setStatusCode(status).putHeader("cache-control", "no-store")
+            .putHeader("content-type", "application/json")
+            .putHeader(ApiErrorContract.TRACE_ID_HEADER, traceId)
+            .end(JsonObject.mapFrom(ApiErrorContract.envelope(code, message, userMessage, traceId, status >= 500)).encode())
     }
 }

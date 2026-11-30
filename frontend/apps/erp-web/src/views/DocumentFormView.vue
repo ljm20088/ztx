@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { ZAlert, ZButton, ZFormField, ZInput } from '@ztx/ui'
 import { useWorkspaceStore } from '../stores/workspace'
+import { ApiRequestError, requestJson, formatApiError } from '../api'
 
 type Field = {
   name: string; label?: string; type: string; required?: boolean; readOnly?: boolean
@@ -11,19 +12,24 @@ type Field = {
 type Definition = { doctype: string; fields: Field[]; form?: { fields?: string[] } }
 type DocumentData = Record<string, unknown>
 const route = useRoute()
+// KeepAlive caches one form instance per workspace tab; only the active route instance may load data.
+const instancePath = route.path
 const router = useRouter()
 const workspace = useWorkspaceStore()
 const definition = ref<Definition | null>(null)
 const document = reactive<DocumentData>({})
 const jsonText = reactive<Record<string, string>>({})
 const loadedDeferredFields = ref<Set<string>>(new Set())
+const loadingDeferredFields = ref<Set<string>>(new Set())
 const busy = ref(false)
+const writePending = ref(false)
 const error = ref('')
 const message = ref('')
 const savedSnapshot = ref('')
+let loadGeneration = 0
 const currentSnapshot = computed(() => JSON.stringify({ document, jsonText }))
 const isDirty = computed(() => savedSnapshot.value !== '' && savedSnapshot.value !== currentSnapshot.value)
-watch(isDirty, dirty => workspace.setDirty(route.fullPath, dirty), { immediate: true })
+watch(isDirty, dirty => workspace.setDirty(route.path, dirty), { immediate: true })
 
 function restoreSnapshot() {
   if (!savedSnapshot.value) return
@@ -34,14 +40,22 @@ function restoreSnapshot() {
   Object.assign(jsonText, snapshot.jsonText)
 }
 
-onBeforeRouteLeave(() => {
+function protectFormNavigation() {
+  // 写请求一旦发出便无法通过前端导航取消；必须等待服务端结果，避免“放弃修改”但后台实际已保存。
+  if (writePending.value) {
+    window.alert('单据操作正在提交，请等待操作完成后再切换页面。')
+    return false
+  }
   // Given 用户编辑了单据但尚未保存，When 切换工作区标签或离开表单，Then 必须明确确认而不能静默丢弃。
   if (!isDirty.value) return true
   if (!window.confirm('当前单据有未保存的修改，确定放弃这些修改吗？')) return false
   restoreSnapshot()
-  workspace.setDirty(route.fullPath, false)
+  workspace.setDirty(route.path, false)
   return true
-})
+}
+onBeforeRouteLeave(protectFormNavigation)
+// Vue Router 会复用同一表单组件实例切换不同单据 ID；此时不会触发 leave guard。
+onBeforeRouteUpdate(protectFormNavigation)
 const doctype = computed(() => String(route.params.doctype ?? ''))
 const documentId = computed(() => route.params.id ? String(route.params.id) : '')
 const fields = computed(() => {
@@ -52,18 +66,21 @@ const fields = computed(() => {
 const docstatus = computed(() => Number(document.docstatus ?? 0))
 
 async function request<T>(path: string, method = 'GET', payload?: unknown): Promise<T> {
-  const response = await fetch(path, {
-    method, credentials: 'include',
-    headers: payload ? { 'content-type': 'application/json' } : undefined,
-    body: payload ? JSON.stringify(payload) : undefined,
-  })
-  const data = await response.json().catch(() => null)
-  if (!response.ok) throw new Error(data?.error?.message ?? '请求失败')
-  return data as T
+  try {
+    return await requestJson<T>(path, {
+      method,
+      headers: payload === undefined ? undefined : { 'content-type': 'application/json' },
+      body: payload === undefined ? undefined : JSON.stringify(payload),
+    })
+  } catch (cause) {
+    if (cause instanceof ApiRequestError && cause.status === 401) await router.replace('/tenant/login')
+    throw cause
+  }
 }
 
 function initializeDefaults() {
   loadedDeferredFields.value.clear()
+  loadingDeferredFields.value.clear()
   for (const field of fields.value) {
     if (documentId.value && field.loadOnDemand) {
       delete document[field.name]
@@ -76,20 +93,32 @@ function initializeDefaults() {
 }
 
 async function load() {
-  if (!doctype.value) return
+  // 每次加载都绑定发起时的路由身份；离开页面后，旧请求即使晚返回也不能污染新页面的 Tab 或表单状态。
+  const generation = ++loadGeneration
+  const requestPath = route.path
+  const requestedDoctype = doctype.value
+  const requestedDocumentId = documentId.value
+  const identity = { generation, path: requestPath, doctype: requestedDoctype, documentId: requestedDocumentId }
+  if (!requestedDoctype) {
+    busy.value = false
+    return
+  }
   busy.value = true
   error.value = ''
   try {
     loadedDeferredFields.value.clear()
+    loadingDeferredFields.value.clear()
     const meta = await request<{ definition: Definition }>(
-      '/api/v1/tenant/runtime/doctypes/' + encodeURIComponent(doctype.value),
+      '/api/v1/tenant/runtime/doctypes/' + encodeURIComponent(requestedDoctype),
     )
+    if (!isCurrentFormRequest(identity)) return
     definition.value = meta.definition
     initializeDefaults()
-    if (documentId.value) {
+    if (requestedDocumentId) {
       const data = await request<DocumentData>(
-        '/api/v1/tenant/documents/' + encodeURIComponent(doctype.value) + '/' + encodeURIComponent(documentId.value),
+        '/api/v1/tenant/documents/' + encodeURIComponent(requestedDoctype) + '/' + encodeURIComponent(requestedDocumentId),
       )
+      if (!isCurrentFormRequest(identity)) return
       Object.assign(document, data)
       for (const field of fields.value.filter(item => item.type === 'json')) {
         jsonText[field.name] = JSON.stringify(document[field.name] ?? {}, null, 2)
@@ -97,33 +126,52 @@ async function load() {
     }
     if (route.query.saved === '1') message.value = '单据已保存'
     savedSnapshot.value = currentSnapshot.value
-    const identity = documentId.value ? documentId.value.slice(0, 8) : '新建'
-    workspace.updateTabTitle(route.fullPath, `元数据单据 · ${doctype.value} · ${identity}`)
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '加载单据失败'
+    if (isCurrentFormRequest(identity)) {
+      error.value = formatApiError(cause)
+    }
   } finally {
-    busy.value = false
+    if (isCurrentFormRequest(identity)) busy.value = false
   }
 }
 
 async function loadDeferredField(field: Field) {
-  if (!documentId.value || loadedDeferredFields.value.has(field.name)) return
+  const generation = loadGeneration
+  const requestPath = route.path
+  const requestedDoctype = doctype.value
+  const requestedDocumentId = documentId.value
+  if (!requestedDocumentId || loadedDeferredFields.value.has(field.name) || loadingDeferredFields.value.has(field.name)) return
+
+  const isCurrentRequest = () =>
+    generation === loadGeneration &&
+    route.path === requestPath &&
+    doctype.value === requestedDoctype &&
+    documentId.value === requestedDocumentId
+
   const wasDirty = isDirty.value
+  loadingDeferredFields.value = new Set([...loadingDeferredFields.value, field.name])
   busy.value = true
   error.value = ''
   try {
     const result = await request<{ value: unknown }>(
-      '/api/v1/tenant/documents/' + encodeURIComponent(doctype.value) + '/' +
-      encodeURIComponent(documentId.value) + '/fields/' + encodeURIComponent(field.name),
+      '/api/v1/tenant/documents/' + encodeURIComponent(requestedDoctype) + '/' +
+      encodeURIComponent(requestedDocumentId) + '/fields/' + encodeURIComponent(field.name),
     )
+    if (!isCurrentRequest()) return
     document[field.name] = result.value
     if (field.type === 'json') jsonText[field.name] = JSON.stringify(result.value ?? {}, null, 2)
     loadedDeferredFields.value = new Set([...loadedDeferredFields.value, field.name])
+    // 请求开始时表单干净，且加载期间控件被 busy 禁用；加载结果应纳入当前已保存快照。
     if (!wasDirty) savedSnapshot.value = currentSnapshot.value
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '加载字段失败'
+    if (isCurrentRequest()) error.value = formatApiError(cause)
   } finally {
-    busy.value = false
+    if (isCurrentRequest()) {
+      const next = new Set(loadingDeferredFields.value)
+      next.delete(field.name)
+      loadingDeferredFields.value = next
+      busy.value = next.size > 0
+    }
   }
 }
 
@@ -157,52 +205,90 @@ function preparePayload() {
   return payload
 }
 
+function captureFormRequest() {
+  return {
+    generation: loadGeneration,
+    path: route.path,
+    doctype: doctype.value,
+    documentId: documentId.value,
+  }
+}
+
+function isCurrentFormRequest(identity: ReturnType<typeof captureFormRequest>) {
+  return identity.generation === loadGeneration &&
+    route.path === identity.path &&
+    doctype.value === identity.doctype &&
+    documentId.value === identity.documentId
+}
+
 async function save() {
+  const identity = captureFormRequest()
+  const requestedDoctype = identity.doctype
+  const requestedDocumentId = identity.documentId
   busy.value = true
+  writePending.value = true
   error.value = ''
   message.value = ''
   try {
-    const path = '/api/v1/tenant/documents/' + encodeURIComponent(doctype.value) +
-      (documentId.value ? '/' + encodeURIComponent(documentId.value) : '')
-    const result = await request<DocumentData>(path, documentId.value ? 'PUT' : 'POST', preparePayload())
+    const payload = preparePayload()
+    const path = '/api/v1/tenant/documents/' + encodeURIComponent(requestedDoctype) +
+      (requestedDocumentId ? '/' + encodeURIComponent(requestedDocumentId) : '')
+    const result = await request<DocumentData>(path, requestedDocumentId ? 'PUT' : 'POST', payload)
+    if (!isCurrentFormRequest(identity)) return
     Object.assign(document, result)
     savedSnapshot.value = currentSnapshot.value
     message.value = '单据已保存'
-    if (!documentId.value && result.id) {
+    // 服务端保存已成功；允许随后执行新建单据到详情页的内部路由迁移。
+    writePending.value = false
+    if (!requestedDocumentId && result.id) {
       const target = {
-        path: '/developer/documents/' + encodeURIComponent(doctype.value) + '/' + encodeURIComponent(String(result.id)),
+        path: '/developer/documents/' + encodeURIComponent(requestedDoctype) + '/' + encodeURIComponent(String(result.id)),
         query: { saved: '1' },
       }
-      workspace.replaceTabPath(route.fullPath, router.resolve(target).fullPath)
-      await router.replace(target)
+      // 先完成路由迁移；只有目标路由成功后才合并工作区标签，避免路由守卫拒绝时标签状态先于页面改变。
+      const sourcePath = identity.path
+      const targetPath = router.resolve(target).path
+      const failure = await router.replace(target)
+      if (failure) return
+      // 成功导航后原 identity 已失效；用目标路由身份确认导航仍停留在本次保存的单据，再迁移工作区 Tab。
+      if (route.path === targetPath && doctype.value === requestedDoctype && documentId.value === String(result.id)) {
+        workspace.replaceTabPath(sourcePath, targetPath)
+      }
     }
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '保存失败'
+    if (isCurrentFormRequest(identity)) error.value = cause instanceof Error ? cause.message : '保存失败'
   } finally {
-    busy.value = false
+    writePending.value = false
+    if (isCurrentFormRequest(identity)) busy.value = false
   }
 }
 
 async function runAction(action: 'submit' | 'cancel' | 'void') {
   if (!documentId.value) return
+  const identity = captureFormRequest()
+  const version = document.version
   busy.value = true
+  writePending.value = true
   error.value = ''
   try {
     const result = await request<DocumentData>(
-      '/api/v1/tenant/documents/' + encodeURIComponent(doctype.value) + '/' +
-      encodeURIComponent(documentId.value) + '/actions/' + action,
-      'POST', { version: document.version },
+      '/api/v1/tenant/documents/' + encodeURIComponent(identity.doctype) + '/' +
+      encodeURIComponent(identity.documentId) + '/actions/' + action,
+      'POST', { version },
     )
+    if (!isCurrentFormRequest(identity)) return
     Object.assign(document, result)
     savedSnapshot.value = currentSnapshot.value
     message.value = action === 'submit' ? '单据已提交' : action === 'cancel' ? '单据已撤销' : '单据已作废'
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '单据动作执行失败'
+    if (isCurrentFormRequest(identity)) error.value = cause instanceof Error ? cause.message : '单据动作执行失败'
   } finally {
-    busy.value = false
+    writePending.value = false
+    if (isCurrentFormRequest(identity)) busy.value = false
   }
 }
-watch([doctype, documentId], () => { void load() })
+watch([doctype, documentId], () => { if (route.path === instancePath) void load() })
+onActivated(() => { if (route.path === instancePath) void load() })
 onMounted(() => {
   const protectUnload = (event: BeforeUnloadEvent) => {
     if (!isDirty.value) return
@@ -210,7 +296,6 @@ onMounted(() => {
     event.returnValue = ''
   }
   window.addEventListener('beforeunload', protectUnload)
-  void load()
 })
 </script>
 

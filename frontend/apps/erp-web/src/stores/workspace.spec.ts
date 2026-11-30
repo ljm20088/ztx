@@ -33,4 +33,36 @@ describe('工作区标签', () => {
     expect(store.activePath).toBe('/platform/admin')
     expect(store.tabs[0]?.closable).toBe(false)
   })
+
+  it('保存新建单据后按规范化路由路径原位迁移标签，不产生重复标签', () => {
+    const store = useWorkspaceStore()
+    store.openTab({ path: '/developer/lists/PurchaseOrder', title: '元数据列表', closable: true })
+    store.openTab({ path: '/developer/documents/PurchaseOrder', title: '元数据单据', closable: true })
+    store.replaceTabPath('/developer/documents/PurchaseOrder', '/developer/documents/PurchaseOrder/record-1')
+
+    expect(store.tabs.map(tab => tab.path)).toEqual([
+      '/workspace',
+      '/developer/lists/PurchaseOrder',
+      '/developer/documents/PurchaseOrder/record-1',
+    ])
+    expect(store.activePath).toBe('/developer/documents/PurchaseOrder/record-1')
+    expect(store.tabs.filter(tab => tab.title === '元数据单据')).toHaveLength(1)
+  })
+
+  it('规范化路径匹配已有标签时只合并临时单据标签并保留列表等其他标签', () => {
+    const store = useWorkspaceStore()
+    store.openTab({ path: '/developer/lists/PurchaseOrder', title: '元数据列表', closable: true })
+    store.openTab({ path: '/developer/documents/PurchaseOrder/record-1', title: '已有单据', closable: true })
+    store.openTab({ path: '/developer/documents/PurchaseOrder', title: '新建单据', closable: true })
+    store.replaceTabPath('/developer/documents/PurchaseOrder', '/developer/documents/PurchaseOrder/record-1')
+
+    expect(store.tabs.map(tab => tab.path)).toEqual([
+      '/workspace',
+      '/developer/lists/PurchaseOrder',
+      '/developer/documents/PurchaseOrder/record-1',
+    ])
+    expect(store.activePath).toBe('/developer/documents/PurchaseOrder/record-1')
+    expect(store.tabs.filter(tab => tab.title.includes('单据'))).toHaveLength(1)
+  })
+
 })

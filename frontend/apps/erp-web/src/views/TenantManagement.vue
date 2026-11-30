@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ZAlert, ZButton, ZFormField, ZInput, ZTable } from '@ztx/ui'
+import { ApiRequestError, formatApiError, requestJson } from '../api'
 
 type Tenant = { id: string; code: string; name: string; status: 'PENDING'|'PROVISIONING'|'ACTIVE'|'INACTIVE'|'FAILED'; databaseName: string; lastError: string|null }
 const router=useRouter()
@@ -18,27 +19,44 @@ async function copySetupToken(){
  catch{error.value='无法访问剪贴板，请手动复制凭据'}
 }
 
-async function request(path:string,method='GET',payload?:unknown){
- const response=await fetch(path,{method,credentials:'include',headers:payload?{'content-type':'application/json'}:undefined,body:payload?JSON.stringify(payload):undefined})
- if(response.status===401){await router.replace('/platform/login');throw new Error('登录会话已失效')}
- if(!response.ok){const data=await response.json().catch(()=>null);throw new Error(data?.error?.message??'操作失败')}
- return response.status===204?null:response.json()
+async function request<T>(path:string,method='GET',payload?:unknown):Promise<T>{
+ try{
+  return await requestJson<T>(path,{
+   method,
+   headers:payload===undefined?undefined:{'content-type':'application/json'},
+   body:payload===undefined?undefined:JSON.stringify(payload),
+  })
+ }catch(cause){
+  if(cause instanceof ApiRequestError&&cause.status===401)await router.replace('/platform/login')
+  throw cause
+ }
 }
-async function load(){const data=await request('/api/v1/platform/tenants');tenants.value=data.items}
+async function load(){
+ const data=await request<{items:Tenant[]}>('/api/v1/platform/tenants')
+ tenants.value=data.items
+}
 async function createTenant(){
  busy.value=true;error.value='';message.value='';setupToken.value=''
- try{const result=await request('/api/v1/platform/tenants','POST',{code:code.value.trim(),name:name.value.trim()});setupToken.value=result.setupToken??'';message.value=result.tenant.status==='ACTIVE'?'租户开通成功':'租户已存在，当前状态：'+result.tenant.status;code.value='';name.value='';await load()}
- catch(cause){error.value=cause instanceof Error?cause.message:'租户开通失败';await load().catch(()=>undefined)}
+ try{
+  const result=await request<{setupToken?:string;tenant:Tenant}>('/api/v1/platform/tenants','POST',{code:code.value.trim(),name:name.value.trim()})
+  setupToken.value=result.setupToken??''
+  message.value=result.tenant.status==='ACTIVE'?'租户开通成功':'租户已存在，当前状态：'+result.tenant.status
+  code.value='';name.value='';await load()
+ }
+ catch(cause){error.value=formatApiError(cause);await load().catch(()=>undefined)}
  finally{busy.value=false}
 }
 async function act(tenant:Tenant,action:'enable'|'disable'|'retry'){
  busy.value=true;error.value='';message.value='';setupToken.value=''
- try{const result=await request('/api/v1/platform/tenants/'+tenant.id+'/'+action,'POST');setupToken.value=result.setupToken??'';message.value='操作成功';await load()}
- catch(cause){error.value=cause instanceof Error?cause.message:'操作失败'}
+ try{
+  const result=await request<{setupToken?:string}>('/api/v1/platform/tenants/'+tenant.id+'/'+action,'POST')
+  setupToken.value=result.setupToken??'';message.value='操作成功';await load()
+ }
+ catch(cause){error.value=formatApiError(cause)}
  finally{busy.value=false}
 }
 function statusLabel(status:Tenant['status']){return ({PENDING:'待开通',PROVISIONING:'开通中',ACTIVE:'已启用',INACTIVE:'已停用',FAILED:'开通失败'})[status]}
-onMounted(()=>{void load().catch(cause=>{error.value=cause instanceof Error?cause.message:'无法读取租户列表'})})
+onMounted(()=>{void load().catch(cause=>{error.value=formatApiError(cause)})})
 </script>
 
 <template>
@@ -51,7 +69,7 @@ onMounted(()=>{void load().catch(cause=>{error.value=cause instanceof Error?caus
   <section class="mb-[14px] rounded-ztx-md border border-ztx-border bg-ztx-surface p-4">
    <h2 class="mb-[13px] text-ztx-section-title font-semibold">开通租户</h2>
    <form class="grid grid-cols-[minmax(0,1fr)_1.5fr_auto] items-end gap-2.5 max-[760px]:grid-cols-1" @submit.prevent="createTenant">
-    <ZFormField label="租户编码" field-id="tenant-code" required><ZInput id="tenant-code" v-model="code" required minlength="2" maxlength="40" pattern="[a-z][a-z0-9_-]+" placeholder="例如：acme"/></ZFormField>
+    <ZFormField label="租户编码" field-id="tenant-code" required><ZInput id="tenant-code" v-model="code" required minlength="2" maxlength="40" pattern="[a-z][a-z0-9_\-]+" placeholder="例如：acme"/></ZFormField>
     <ZFormField label="租户名称" field-id="tenant-name" required><ZInput id="tenant-name" v-model="name" required minlength="2" maxlength="160" placeholder="企业或客户名称"/></ZFormField>
     <ZButton type="submit" :disabled="busy">创建并开通</ZButton>
    </form>

@@ -4,6 +4,11 @@ import { expect, test } from '@playwright/test'
 test('平台管理员可以创建、查看和停用租户', async ({ page }) => {
   // Given 平台管理员已登录，且控制面中尚无租户
   let tenants: Array<Record<string, unknown>> = []
+  let tenantAuthCalls = 0
+  await page.route('**/api/v1/tenant/auth/me', route => {
+    tenantAuthCalls++
+    return route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: { code: 'TENANT_AUTH_REQUIRED', message: '未登录' } }) })
+  })
   await page.route('**/api/v1/platform/auth/me', route => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ id: '00000000-0000-0000-0000-000000000001', username: 'platform.admin', mfaEnabled: false }),
@@ -30,6 +35,8 @@ test('平台管理员可以创建、查看和停用租户', async ({ page }) => 
   // When 平台管理员打开租户管理并开通租户
   await page.goto('/platform/tenants')
   await expect(page.getByRole('heading', { name: '租户管理' })).toBeVisible()
+  await expect.poll(() => tenantAuthCalls).toBe(0)
+  await expect(page.getByRole('alert')).toHaveCount(0)
   await page.getByLabel('租户编码').fill('acme')
   await page.getByLabel('租户名称').fill('Acme 制造')
   await page.getByRole('button', { name: '创建并开通' }).click()

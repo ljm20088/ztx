@@ -45,8 +45,10 @@ class StaticWebHostingTest {
             assertTrue(loginPage.body().contains("ZTX_STATIC_HOST_TEST"))
             assertEquals(200, asset.statusCode())
             assertTrue(asset.body().contains("window.ztxStaticHostTest"))
-            assertEquals(404, missingApi.statusCode())
-            assertTrue(missingApi.body().contains("NOT_FOUND"))
+            assertEquals(404, missingApi.statusCode(), "Unexpected API response: ${missingApi.statusCode()} ${missingApi.body()}")
+            assertTrue(missingApi.body().contains("NOT_FOUND"), "Unexpected API response body: ${missingApi.body()}")
+            assertEquals(missingApi.body().substringAfter("\"traceId\":\"").substringBefore("\""),
+                missingApi.headers().firstValue("x-trace-id").orElse(null))
         } finally {
             server?.close()?.toCompletionStage()?.toCompletableFuture()?.get(10, TimeUnit.SECONDS)
             vertx.close().toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS)

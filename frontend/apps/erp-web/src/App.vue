@@ -4,7 +4,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { ZBell, ZChevronRight, ZCommand, ZMaximize2, ZUserRound, ZShieldCheck, ZX, ZIconButton, ZButton, ZAlert } from '@ztx/ui'
 import { menuModules, platformMenuModules, findFeature } from './navigation/menu'
 import { useWorkspaceStore } from './stores/workspace'
-const route=useRoute(),router=useRouter(),workspace=useWorkspaceStore()
+import { dismissErrorNotice, reportApiError, useErrorFeedback } from './feedback'
+import { ApiRequestError, requestJson, formatApiError } from './api'
+const route=useRoute(),router=useRouter(),workspace=useWorkspaceStore(),errorFeedback=useErrorFeedback()
 const isAuthRoute=computed(()=>route.path==='/'||route.path==='/tenant/login'||route.path==='/platform/login')
 const isPlatformWorkspace=computed(()=>route.path.startsWith('/platform/')&&route.path!='/platform/login')
 const activeModuleId=ref('workspace'),openCategoryId=ref<string|null>('personal'),flyoutOpen=ref(false),isTouch=ref(false)
@@ -12,6 +14,7 @@ const account=ref<{id:string;username:string;mfaEnabled?:boolean;kind:'platform'
 const navCollapsed=ref(localStorage.getItem('ztx-nav-collapsed')==='true'),collapsedMenuOpen=ref(false)
 const navRoot=ref<HTMLElement|null>(null),categoryButtons=new Map<string,HTMLButtonElement>(),moduleButtons=new Map<string,HTMLButtonElement>(),flyoutTop=ref(120)
 const collapsedMenuRef=ref<HTMLElement|null>(null),collapsedMenuTop=ref(10)
+let accountRefreshGeneration=0
 let closeTimer:ReturnType<typeof setTimeout>|undefined
 let accountCloseTimer:ReturnType<typeof setTimeout>|undefined
 let openedByHover=false
@@ -28,9 +31,13 @@ watch(()=>route.fullPath,()=>{
  activeModuleId.value=modules[0]?.id??''
  openCategoryId.value=modules[0]?.categories[0]?.id??null
  const feature=findFeature(path)
+ // Tab 标题由路由壳层同步决定；异步表单请求不再修改工作区标签元数据。
+ const title=route.name==='metadata-document'
+  ? `元数据单据 · ${String(route.params.doctype??'')} · ${route.params.id?String(route.params.id).slice(0,8):'新建'}`
+  : feature?.label??String(route.meta.title??'功能页面')
  workspace.openTab({
   path,
-  title:feature?.label??String(route.meta.title??'功能页面'),
+  title,
   closable:route.meta.closable!==false,
  })
  flyoutOpen.value=false
@@ -111,32 +118,64 @@ function onFlyoutKeydown(event:KeyboardEvent){
   event.preventDefault();flyoutOpen.value=false;const id=openCategoryId.value;if(id)nextTick(()=>categoryButtons.get(id)?.focus())
  }
 }
-async function navigateTo(path:string){const feature=findFeature(path);if(feature)workspace.openTab({path,title:feature.label,closable:path!='/workspace'});flyoutOpen.value=false;await router.push(path)}
-async function activateTab(path:string){workspace.activateTab(path);await router.push(path)}
-async function closeTab(path:string,event:Event){event.stopPropagation();const wasActive=workspace.activePath===path;workspace.closeTab(path);if(wasActive)await router.push(workspace.activePath)}
+async function navigateTo(path:string){
+ flyoutOpen.value=false
+ // 路由守卫可能因未保存修改拒绝导航；仅在导航成功后由 route watcher 创建/激活 Tab。
+ await router.push(path)
+}
+async function activateTab(path:string){
+ // 不提前改变 activePath，避免用户取消未保存提示后出现“激活标签与当前页面不一致”。
+ await router.push(path)
+}
+async function closeTab(path:string,event:Event){
+ event.stopPropagation()
+ const wasActive=workspace.activePath===path
+ const tab=workspace.tabs.find(item=>item.path===path)
+ if(!wasActive&&tab?.dirty&&!window.confirm('该标签页有未保存的修改，确定关闭并放弃吗？'))return
+ if(wasActive){
+  const remaining=workspace.tabs.filter(tab=>tab.path!==path)
+  const fallback=remaining[Math.max(0,workspace.tabs.findIndex(tab=>tab.path===path)-1)]?.path??remaining[0]?.path
+  if(fallback){
+   const failure=await router.push(fallback)
+   if(failure)return
+  }
+ }
+ workspace.closeTab(path)
+}
 async function refreshAccount(){
- if(route.path==='/platform/login'||route.path==='/tenant/login'){account.value=null;return}
- const platform=route.path.startsWith('/platform/')
+ const generation=++accountRefreshGeneration
+ const requestedPath=route.path
+ if(isAuthRoute.value){account.value=null;return}
+ const platform=requestedPath.startsWith('/platform/')
  try{
-  const response=await fetch(platform?'/api/v1/platform/auth/me':'/api/v1/tenant/auth/me',{credentials:'include',cache:'no-store'})
-  account.value=response.ok?{...await response.json(),kind:platform?'platform':'tenant'}:null
- }catch{account.value=null}
+  const result=await requestJson<{id:string;username:string;mfaEnabled?:boolean}>(platform?'/api/v1/platform/auth/me':'/api/v1/tenant/auth/me',{cache:'no-store'})
+  if(generation!==accountRefreshGeneration||route.path!==requestedPath)return
+  account.value={...result,kind:platform?'platform':'tenant'}
+ }catch(cause){
+  if(generation!==accountRefreshGeneration||route.path!==requestedPath)return
+  account.value=null
+  if(!(cause instanceof ApiRequestError&&cause.status===401))reportApiError(cause,'读取当前账户失败')
+ }
+}
+async function copyErrorReference(){
+ const traceId=errorFeedback.notice?.traceId
+ if(!traceId)return
+ try{await navigator.clipboard.writeText(traceId)}catch(cause){console.warn('复制错误编号失败',cause)}
 }
 async function logout(){
  accountMenuError.value=''
  const platform=account.value?.kind==='platform'
  try{
-  const response=await fetch(platform?'/api/v1/platform/auth/logout':'/api/v1/tenant/auth/logout',{method:'POST',credentials:'include'})
-  if(!response.ok&&response.status!==401)throw new Error('退出登录失败，请稍后重试')
+  await requestJson(platform?'/api/v1/platform/auth/logout':'/api/v1/tenant/auth/logout',{method:'POST'})
   account.value=null
   accountMenuOpen.value=false
   await router.replace(platform?'/platform/login':'/tenant/login')
- }catch(cause){accountMenuError.value=cause instanceof Error?cause.message:'退出登录失败'}
+ }catch(cause){accountMenuError.value=formatApiError(cause)}
 }
 function openAccountPage(path:string){accountMenuOpen.value=false;void router.push(path)}
 function toggleFullscreen(){if(!document.fullscreenElement)void document.documentElement.requestFullscreen?.();else void document.exitFullscreen?.()}
 function onGlobalKeydown(event:KeyboardEvent){if(event.key==='Escape'&&flyoutOpen.value){flyoutOpen.value=false;const id=openCategoryId.value;if(id)nextTick(()=>categoryButtons.get(id)?.focus())}}
-onMounted(()=>{isTouch.value=window.matchMedia('(pointer: coarse)').matches;window.addEventListener('keydown',onGlobalKeydown);void refreshAccount()})
+onMounted(()=>{isTouch.value=window.matchMedia('(pointer: coarse)').matches;window.addEventListener('keydown',onGlobalKeydown)})
 onBeforeUnmount(()=>{clearCloseTimer();clearAccountCloseTimer();window.removeEventListener('keydown',onGlobalKeydown)})
 </script>
 <template>
@@ -154,12 +193,13 @@ onBeforeUnmount(()=>{clearCloseTimer();clearAccountCloseTimer();window.removeEve
         <button
           v-for="tab in workspace.tabs"
           :key="tab.path"
-          class="workspace-tab relative inline-flex min-h-11 min-w-[104px] max-w-[180px] items-center justify-center gap-[9px] whitespace-nowrap px-[11px] text-ztx-body text-ztx-muted hover:bg-ztx-surface-soft hover:text-ztx-text"
+          class="workspace-tab relative inline-flex min-h-11 min-w-[104px] max-w-[180px] flex-none items-center justify-center gap-[9px] whitespace-nowrap px-[11px] text-ztx-body text-ztx-muted hover:bg-ztx-surface-soft hover:text-ztx-text"
           :class="{ 'is-active': workspace.activePath === tab.path, 'border-x border-b-2 border-ztx-border border-b-ztx-primary bg-ztx-page font-semibold text-ztx-primary-strong': workspace.activePath === tab.path }"
           :aria-current="workspace.activePath === tab.path ? 'page' : undefined"
           @click="activateTab(tab.path)"
         >
-          <span>{{ tab.title }}</span>
+          <span class="min-w-0 truncate" :title="tab.title">{{ tab.title }}</span>
+          <span v-if="tab.dirty" class="inline-block size-1.5 shrink-0 rounded-full bg-ztx-warning" aria-label="未保存修改" />
           <span
             v-if="tab.closable"
             class="tab-close grid size-[18px] place-items-center rounded text-ztx-muted hover:bg-ztx-border hover:text-ztx-text"
@@ -334,7 +374,7 @@ onBeforeUnmount(()=>{clearCloseTimer();clearAccountCloseTimer();window.removeEve
         </Transition>
       </aside>
       <main class="workspace-main flex min-w-0 flex-1 flex-col px-[26px] pt-4 max-[1050px]:px-[18px] max-[720px]:px-3 max-[720px]:pt-3">
-        <RouterView />
+        <RouterView v-slot="{ Component, route: viewRoute }"><KeepAlive><component :is="Component" :key="viewRoute.fullPath" /></KeepAlive></RouterView>
         <footer class="workspace-footer mt-auto flex justify-between gap-3 py-[15px] pb-3 text-ztx-caption text-ztx-muted max-[720px]:flex-col max-[720px]:items-start">
           <span>© 2026 ZTX · 制造业低代码 ERP 平台</span>
           <span class="flex items-center gap-[7px]">{{ isPlatformWorkspace ? '平台工作区' : '企业工作区' }} <i class="size-[5px] rounded-full bg-ztx-success-indicator" /> 安全连接</span>
@@ -343,4 +383,21 @@ onBeforeUnmount(()=>{clearCloseTimer();clearAccountCloseTimer();window.removeEve
     </div>
   </div>
   <RouterView v-else />
+  <div v-if="errorFeedback.notice" class="fixed bottom-4 right-4 z-[100] w-[min(440px,calc(100vw-2rem))] rounded-ztx-md border border-ztx-danger/30 bg-ztx-surface p-3 shadow-[var(--ztx-shadow-popover)]" role="alert" aria-live="assertive">
+    <div class="flex items-start gap-3">
+      <div class="min-w-0 flex-1">
+        <strong class="text-ztx-body text-ztx-danger">{{ errorFeedback.notice.title }}</strong>
+        <p class="mb-2 mt-1 text-ztx-caption text-ztx-text">{{ errorFeedback.notice.message }}</p>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-ztx-caption text-ztx-muted">
+          <span v-if="errorFeedback.notice.code">错误码：{{ errorFeedback.notice.code }}</span>
+          <span v-if="errorFeedback.notice.status">HTTP {{ errorFeedback.notice.status }}</span>
+          <span v-if="errorFeedback.notice.retryable">此操作可稍后重试</span>
+        </div>
+        <button v-if="errorFeedback.notice.traceId" class="mt-2 text-ztx-caption font-medium text-ztx-primary-strong hover:underline" @click="copyErrorReference">
+          复制错误编号：{{ errorFeedback.notice.traceId }}
+        </button>
+      </div>
+      <button class="shrink-0 rounded px-2 text-ztx-muted hover:bg-ztx-surface-soft" aria-label="关闭错误提示" @click="dismissErrorNotice">×</button>
+    </div>
+  </div>
 </template>

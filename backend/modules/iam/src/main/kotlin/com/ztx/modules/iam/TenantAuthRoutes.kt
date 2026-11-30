@@ -1,5 +1,7 @@
 package com.ztx.modules.iam
 
+import com.ztx.platform.common.ApiErrorContract
+
 import io.vertx.core.json.JsonObject
 import io.vertx.ext.web.Router
 import io.vertx.ext.web.RoutingContext
@@ -55,7 +57,7 @@ class TenantAuthRoutes(
                             context.put(TENANT_CONTEXT_KEY, principal)
                             context.next()
                         }
-                    }.onFailure { fail(context, 401, "租户登录已失效") }
+                    }.onFailure { error -> fail(context, 503, "租户认证服务暂时不可用，请稍后重试", error) }
                 }
             }
         }
@@ -84,16 +86,22 @@ class TenantAuthRoutes(
                 context.response().putHeader("set-cookie", AuthSupport.cookie("ztx_tenant_session", "$code.${result.sessionToken}", "/api/v1/tenant", secureCookies))
                     .putHeader("cache-control", "no-store").putHeader("content-type", "application/json")
                     .end(toJson(result.principal).encode())
-            }.onFailure { fail(context, 401, "租户编码、账号或密码不正确") }
+            }.onFailure { error ->
+                if (error is TenantAuthenticationException || error is IllegalArgumentException) {
+                    fail(context, 401, "租户编码、账号或密码不正确", error)
+                } else {
+                    fail(context, 503, "租户认证服务暂时不可用，请稍后重试", error)
+                }
+            }
     }
 
     private fun logout(context: RoutingContext) {
         val current = session(context)
         val revoke = if (current == null) io.vertx.core.Future.succeededFuture<Void>()
             else auth.logout(current.first, current.second, AuthSupport.ip(context))
-        revoke.onComplete {
+        revoke.onSuccess {
             context.response().putHeader("set-cookie", AuthSupport.clearCookie("ztx_tenant_session", "/api/v1/tenant", secureCookies)).setStatusCode(204).end()
-        }
+        }.onFailure { error -> fail(context, 503, "退出登录暂时失败，请稍后重试", error) }
     }
 
     private fun withTenant(context: RoutingContext, action: (TenantPrincipal) -> Unit) {
@@ -108,7 +116,7 @@ class TenantAuthRoutes(
                 context.put(TENANT_CONTEXT_KEY, principal)
                 action(principal)
             }
-        }.onFailure { fail(context, 401, "租户登录已失效") }
+        }.onFailure { error -> fail(context, 503, "租户认证服务暂时不可用，请稍后重试", error) }
     }
 
     /** Cookie 中的租户编码仅用于定位候选数据库；必须在该库内验证随机会话令牌。 */
@@ -128,12 +136,24 @@ class TenantAuthRoutes(
         .put("tenantId", principal.tenantId.toString()).put("tenantCode", principal.tenantCode)
         .put("role", principal.role)
 
-    private fun fail(context: RoutingContext, status: Int, message: String) {
+    private fun fail(context: RoutingContext, status: Int, message: String, cause: Throwable? = null) {
         if (context.response().ended()) return
+        val traceId = ApiErrorContract.newTraceId()
+        val code = when (status) {
+            401 -> "TENANT_AUTH_REQUIRED"
+            403 -> "FORBIDDEN"
+            503 -> "TENANT_AUTH_UNAVAILABLE"
+            else -> "TENANT_AUTH_REJECTED"
+        }
+        if (status >= 500) System.getLogger(TenantAuthRoutes::class.java.name).log(
+            System.Logger.Level.ERROR, "Tenant auth failure code=$code traceId=$traceId", cause)
+        val diagnosticMessage = if (status >= 500) "Tenant authentication operation failed" else message
+        val userMessage = if (status >= 500) "租户认证服务暂时不可用，请稍后重试" else message
+        val error = JsonObject().put("code", code).put("message", diagnosticMessage)
+            .put("userMessage", userMessage).put("traceId", traceId).put("retryable", status >= 500)
         context.response().setStatusCode(status).putHeader("cache-control", "no-store")
             .putHeader("content-type", "application/json")
-            .end(JsonObject().put("error", JsonObject()
-                .put("code", if (status == 401) "TENANT_AUTH_REQUIRED" else "TENANT_AUTH_REJECTED")
-                .put("message", message)).encode())
+            .putHeader(ApiErrorContract.TRACE_ID_HEADER, traceId)
+            .end(JsonObject().put("error", error).encode())
     }
 }

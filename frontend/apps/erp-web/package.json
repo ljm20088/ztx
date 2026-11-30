@@ -12,6 +12,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@ztx/api-client": "workspace:*",
     "@ztx/design-tokens": "workspace:*",
     "@ztx/ui": "workspace:*",
     "lucide-vue-next": "^0.468.0",

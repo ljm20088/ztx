@@ -18,6 +18,12 @@ test('平台管理员可以登录独立平台工作区', async ({ page }) => {
   // When 管理员从系统入口访问并输入账号密码
   await page.goto('/platform/login')
   await expect(page).toHaveURL(/platform\/login/)
+  // 平台登录页使用纵向标签布局，标签位于输入框上方。
+  const usernameLabel = await page.getByText('用户名', { exact: true }).boundingBox()
+  const usernameInput = await page.getByLabel('用户名').boundingBox()
+  expect(usernameLabel).not.toBeNull()
+  expect(usernameInput).not.toBeNull()
+  expect(usernameLabel!.y + usernameLabel!.height).toBeLessThanOrEqual(usernameInput!.y + 1)
   await page.getByLabel('用户名').fill('platform.admin')
   await page.getByLabel('密码', { exact: true }).fill('ZtxAdmin123')
   await page.getByRole('button', { name: '安全登录' }).click()
