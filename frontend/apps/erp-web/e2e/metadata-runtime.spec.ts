@@ -485,3 +485,61 @@ test('较早的列表查询响应不能覆盖后发出的筛选结果', async ({
   await expect(page.getByRole('cell', { name: '较早结果' })).toHaveCount(0)
 })
 
+
+test('切换同一表单组件中的另一张单据时保护未保存修改', async ({ page }) => {
+  const firstId = '00000000-0000-0000-0000-000000000301'
+  const secondId = '00000000-0000-0000-0000-000000000302'
+  const definition = {
+    doctype: 'RouteGuardRecord',
+    scope: 'TENANT' as const,
+    table: { schema: 'test', name: 'route_guard_record' },
+    fields: [{ name: 'title', label: '标题', type: 'string' }],
+    list: { columns: ['title'], filters: [], sort: [], search: ['title'] },
+    form: { fields: ['title'] },
+    permissions: { read: ['TENANT_ADMIN'], create: ['TENANT_ADMIN'], update: ['TENANT_ADMIN'] },
+  }
+  await page.route('**/api/v1/tenant/auth/me', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ id: 'tenant-admin', username: 'admin', role: 'TENANT_ADMIN' }),
+  }))
+  await page.route('**/api/v1/tenant/runtime/doctypes/RouteGuardRecord', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ doctype: 'RouteGuardRecord', definition }),
+  }))
+  await page.route('**/api/v1/tenant/query/RouteGuardRecord', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({
+      items: [{ id: firstId, title: '第一张单据' }, { id: secondId, title: '第二张单据' }],
+      total: 2, page: 1, pageSize: 20,
+    }),
+  }))
+  for (const [id, title] of [[firstId, '第一张单据'], [secondId, '第二张单据']] as const) {
+    await page.route(`**/api/v1/tenant/documents/RouteGuardRecord/${id}`, route => route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ id, version: 1, title, docstatus: 0 }),
+    }))
+  }
+
+  await page.goto('/developer/lists/RouteGuardRecord')
+  const tabs = page.getByRole('navigation', { name: '工作区标签' })
+  await page.getByRole('row').filter({ has: page.getByRole('cell', { name: '第一张单据', exact: true }) }).dblclick()
+  const firstTab = tabs.locator('button.workspace-tab').filter({ hasText: firstId.slice(0, 8) })
+  await expect(page.getByLabel('标题')).toHaveValue('第一张单据')
+  await tabs.locator('button.workspace-tab').filter({ hasText: '元数据列表' }).click()
+  await page.getByRole('row').filter({ has: page.getByRole('cell', { name: '第二张单据', exact: true }) }).dblclick()
+  const secondTab = tabs.locator('button.workspace-tab').filter({ hasText: secondId.slice(0, 8) })
+  await expect(page.getByLabel('标题')).toHaveValue('第二张单据')
+
+  // 直接在两个单据 Tab 间切换会复用同一个 Vue 组件，必须由 onBeforeRouteUpdate 保护。
+  await firstTab.click()
+  await page.getByLabel('标题').fill('尚未保存的修改')
+  page.once('dialog', dialog => dialog.dismiss())
+  await secondTab.click()
+  await expect(page.getByLabel('标题')).toHaveValue('尚未保存的修改')
+  await expect(tabs.getByLabel('未保存修改')).toHaveCount(1)
+
+  page.once('dialog', dialog => dialog.accept())
+  await secondTab.click()
+  await expect(page.getByLabel('标题')).toHaveValue('第二张单据')
+  await expect(tabs.getByLabel('未保存修改')).toHaveCount(0)
+})
