@@ -134,6 +134,7 @@ async function loadDeferredField(field: Field) {
     doctype.value === requestedDoctype &&
     documentId.value === requestedDocumentId
 
+  const wasDirty = isDirty.value
   loadingDeferredFields.value = new Set([...loadingDeferredFields.value, field.name])
   busy.value = true
   error.value = ''
@@ -146,8 +147,8 @@ async function loadDeferredField(field: Field) {
     document[field.name] = result.value
     if (field.type === 'json') jsonText[field.name] = JSON.stringify(result.value ?? {}, null, 2)
     loadedDeferredFields.value = new Set([...loadedDeferredFields.value, field.name])
-    // 等待期间若用户编辑了其他字段，不能通过延迟字段响应重置未保存状态。
-    if (!isDirty.value) savedSnapshot.value = currentSnapshot.value
+    // 请求开始时表单干净，且加载期间控件被 busy 禁用；加载结果应纳入当前已保存快照。
+    if (!wasDirty) savedSnapshot.value = currentSnapshot.value
   } catch (cause) {
     if (isCurrentRequest()) error.value = cause instanceof Error ? cause.message : '加载字段失败'
   } finally {
