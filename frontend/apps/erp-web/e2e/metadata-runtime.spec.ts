@@ -229,7 +229,7 @@ test('切回列表后迟到的表单元数据响应不能改写列表 Tab 标题
   // When 用户先打开列表，再打开新建表单，Then 表单元数据请求处于等待状态。
   await page.goto('/developer/lists/DelayedRecord')
   const tabs = page.getByRole('navigation', { name: '工作区标签' })
-  const listTab = tabs.locator('button.workspace-tab').filter({ hasText: '元数据列表' })
+  const listTab = tabs.locator('button.workspace-tab').filter({ has: page.locator('span[title="元数据列表"]') })
   await expect(listTab).toHaveCount(1)
   await page.getByRole('button', { name: '新建', exact: true }).click()
   await formMetadataStarted
@@ -313,7 +313,7 @@ test('延迟字段响应不能覆盖切换后的另一张单据', async ({ page 
   await deferredFieldStarted
 
   const tabs = page.getByRole('navigation', { name: '工作区标签' })
-  await tabs.locator('button.workspace-tab').filter({ hasText: '元数据列表' }).click()
+  await tabs.locator('button.workspace-tab').filter({ has: page.locator('span[title="元数据列表"]') }).click()
   await page.getByRole('row').filter({ has: page.getByRole('cell', { name: '第二张单据', exact: true }) }).dblclick()
   await secondDocumentStarted
   await expect(page.getByLabel('标题')).toBeDisabled()
@@ -328,7 +328,7 @@ test('延迟字段响应不能覆盖切换后的另一张单据', async ({ page 
   await expect(page.getByLabel('标题')).toHaveValue('第二张单据')
   await expect(page.locator('#doc-payload')).toHaveCount(0)
   await expect(page.getByLabel('标题')).toBeEnabled()
-  await expect(tabs.locator('button.workspace-tab').filter({ hasText: '元数据列表' })).toContainText('元数据列表')
+  await expect(tabs.locator('button.workspace-tab').filter({ has: page.locator('span[title="元数据列表"]') })).toContainText('元数据列表')
 })
 
 test('旧单据保存响应不能覆盖切换后的单据或清除新页面加载状态', async ({ page }) => {
@@ -526,7 +526,7 @@ test('切换同一表单组件中的另一张单据时保护未保存修改', as
   await page.getByRole('row').filter({ has: page.getByRole('cell', { name: '第一张单据', exact: true }) }).dblclick()
   const firstTab = tabs.locator('button.workspace-tab').filter({ has: page.locator(`span[title*="${firstId}"]`) })
   await expect(page.getByLabel('标题')).toHaveValue('第一张单据')
-  await tabs.locator('button.workspace-tab').filter({ hasText: '元数据列表' }).click()
+  await tabs.locator('button.workspace-tab').filter({ has: page.locator('span[title="元数据列表"]') }).click()
   await page.getByRole('row').filter({ has: page.getByRole('cell', { name: '第二张单据', exact: true }) }).dblclick()
   const secondTab = tabs.locator('button.workspace-tab').filter({ has: page.locator(`span[title*="${secondId}"]`) })
   await expect(page.getByLabel('标题')).toHaveValue('第二张单据')
