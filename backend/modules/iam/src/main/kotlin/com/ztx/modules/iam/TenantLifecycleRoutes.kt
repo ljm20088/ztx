@@ -1,5 +1,7 @@
 package com.ztx.modules.iam
 
+import com.ztx.platform.common.ApiErrorContract
+
 import io.vertx.core.json.JsonArray
 import io.vertx.core.json.JsonObject
 import io.vertx.ext.web.Router
@@ -104,8 +106,10 @@ class TenantLifecycleRoutes(
             409 -> "租户状态不允许此操作"
             else -> "租户服务暂不可用"
         }
-        context.response().setStatusCode(status).putHeader("content-type", "application/json")
-            .end(JsonObject().put("error", JsonObject()
-                .put("code", "TENANT_REQUEST_FAILED").put("message", message)).encode())
+        val traceId = UUID.randomUUID().toString()
+        val code = when (status) { 400 -> "BAD_REQUEST"; 401 -> "AUTHENTICATION_REQUIRED"; 403 -> "FORBIDDEN"; 409 -> "CONFLICT"; else -> "TENANT_REQUEST_FAILED" }
+        context.response().setStatusCode(status).putHeader("cache-control", "no-store")
+            .putHeader("content-type", "application/json")
+            .end(JsonObject.mapFrom(ApiErrorContract.envelope(code, message, message, traceId, status >= 500)).encode())
     }
 }

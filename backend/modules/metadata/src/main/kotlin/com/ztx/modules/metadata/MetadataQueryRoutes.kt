@@ -1,5 +1,7 @@
 package com.ztx.modules.metadata
 
+import com.ztx.platform.common.ApiErrorContract
+
 import com.ztx.modules.iam.TENANT_CONTEXT_KEY
 import com.ztx.modules.iam.TenantPrincipal
 import io.vertx.core.Future
@@ -69,15 +71,20 @@ class MetadataQueryRoutes {
                 message.contains("DocType 不存在") -> 404
                 else -> 500
             }
-            fail(context, status, message)
+            fail(context, status, message, error)
         }
     }
 
-    private fun fail(context: RoutingContext, status: Int, message: String) {
+    private fun fail(context: RoutingContext, status: Int, message: String, cause: Throwable? = null) {
         if (context.response().ended()) return
+        val traceId = java.util.UUID.randomUUID().toString()
+        val code = when (status) { 400 -> "BAD_REQUEST"; 401 -> "AUTHENTICATION_REQUIRED"; 403 -> "FORBIDDEN"; 404 -> "NOT_FOUND"; 409 -> "CONFLICT"; 422 -> "VALIDATION_FAILED"; else -> "QUERY_FAILED" }
+        val userMessage = if (status >= 500) "列表查询暂时不可用，请稍后重试" else message
+        if (status >= 500) System.getLogger(MetadataQueryRoutes::class.java.name).log(
+            System.Logger.Level.ERROR, "Query failure code=$code traceId=$traceId doctype=${context.pathParam("doctype")}", cause)
         context.response().setStatusCode(status).putHeader("cache-control", "no-store")
             .putHeader("content-type", "application/json; charset=utf-8")
-            .end(JsonObject().put("error", JsonObject().put("code", "QUERY_REJECTED").put("message", message)).encode())
+            .end(JsonObject.mapFrom(ApiErrorContract.envelope(code, message, userMessage, traceId, status >= 500)).encode())
     }
 }    private fun validateScopeFields(connection: SqlConnection, definition: JsonObject): Future<Void> {
         val table = definition.getJsonObject("table") ?: return Future.failedFuture<Void>("缺少物理表映射")

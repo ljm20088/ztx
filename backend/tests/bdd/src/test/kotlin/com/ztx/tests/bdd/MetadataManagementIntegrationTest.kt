@@ -247,4 +247,45 @@ class MetadataManagementIntegrationTest {
             vertx.close().toCompletionStage().toCompletableFuture().get(20, TimeUnit.SECONDS)
         }
     }
+    // Given the tenant metadata DB is unavailable, When the metadata list endpoint is called,
+    // Then it returns a traceable error contract without leaking the database exception.
+    @Test
+    fun returnsTraceableErrorWhenTenantMetadataDatabaseIsUnavailable() {
+        val config = DatabaseConfig(
+            host = postgres.host, port = postgres.firstMappedPort, database = postgres.databaseName,
+            user = postgres.username, password = postgres.password, poolSize = 2,
+            migrationLocations = "filesystem:" + Path.of(System.getProperty("ztx.projectDir")).resolve("database/tenant-migrations")
+        )
+        val vertx = Vertx.vertx()
+        val unavailableDatabase = PgDatabase(config.copy(database = "missing_db_" + UUID.randomUUID().toString().replace("-", "")), vertx)
+        val principal = TenantPrincipal(
+            UUID.randomUUID(), "metadata-test", "missing-db", UUID.randomUUID(),
+            "tenant.admin", "TENANT_ADMIN", unavailableDatabase
+        )
+        val router = Router.router(vertx)
+        router.route("/api/v1/*").handler { context ->
+            context.put(TENANT_CONTEXT_KEY, principal)
+            context.next()
+        }
+        MetadataRoutes().register(router)
+        val server = vertx.createHttpServer().requestHandler(router).listen(0).toCompletionStage().toCompletableFuture()
+            .get(20, TimeUnit.SECONDS)
+        try {
+            val response = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.actualPort() + "/api/v1/tenant/metadata/doctypes")).GET().build(),
+                HttpResponse.BodyHandlers.ofString()
+            )
+            assertEquals(503, response.statusCode())
+            val error = JsonObject(response.body()).getJsonObject("error")
+            assertEquals("METADATA_LIST_UNAVAILABLE", error.getString("code"))
+            assertEquals("元数据列表暂时无法读取。请检查租户数据库连接和元数据表初始化状态。", error.getString("userMessage"))
+            assertTrue(error.getString("traceId").isNotBlank())
+            assertTrue(error.getBoolean("retryable"))
+        } finally {
+            server.close().toCompletionStage().toCompletableFuture().get(20, TimeUnit.SECONDS)
+            unavailableDatabase.close()
+            vertx.close().toCompletionStage().toCompletableFuture().get(20, TimeUnit.SECONDS)
+        }
+    }
+
 }

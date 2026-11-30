@@ -1,5 +1,7 @@
 package com.ztx.modules.iam
 
+import com.ztx.platform.common.ApiErrorContract
+
 import io.vertx.core.json.JsonArray
 import io.vertx.core.json.JsonObject
 import io.vertx.ext.web.Router
@@ -560,8 +562,10 @@ class TenantOrganizationRoutes {
     }
     private fun fail(context:RoutingContext,status:Int,message:String) {
         if(context.response().ended())return
+        val traceId = java.util.UUID.randomUUID().toString()
+        val code = when (status) { 400 -> "BAD_REQUEST"; 401 -> "AUTHENTICATION_REQUIRED"; 403 -> "FORBIDDEN"; 404 -> "NOT_FOUND"; 409 -> "CONFLICT"; else -> "ORGANIZATION_REQUEST_FAILED" }
         context.response().setStatusCode(status).putHeader("cache-control","no-store")
             .putHeader("content-type","application/json; charset=utf-8")
-            .end(JsonObject().put("error",JsonObject().put("code","ORGANIZATION_REQUEST_FAILED").put("message",message)).encode())
+            .end(JsonObject.mapFrom(ApiErrorContract.envelope(code,message,message,traceId,status>=500)).encode())
     }
 }
