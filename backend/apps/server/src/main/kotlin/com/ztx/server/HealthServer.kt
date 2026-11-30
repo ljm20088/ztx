@@ -1,6 +1,7 @@
 package com.ztx.server
 
 import com.ztx.adapters.postgres.DatabaseHealth
+import com.ztx.platform.common.ApiErrorContract
 import com.ztx.modules.iam.PlatformAuthRoutes
 import com.ztx.modules.iam.TenantLifecycleRoutes
 import com.ztx.modules.iam.TenantAuthRoutes
@@ -15,6 +16,7 @@ import io.vertx.core.json.JsonObject
 import io.vertx.ext.web.Router
 import io.vertx.ext.web.handler.StaticHandler
 import java.time.Instant
+import java.util.UUID
 
 class HealthServer(
     private val vertx: Vertx,
@@ -29,6 +31,7 @@ class HealthServer(
     private val metadataQueryRoutes: MetadataQueryRoutes? = null,
     private val documentRuntimeRoutes: DocumentRuntimeRoutes? = null
 ) {
+    private val logger = System.getLogger(HealthServer::class.java.name)
     private val startedAt = Instant.now()
     private val version = System.getProperty("ztx.version") ?: "development"
     fun start(): Future<HttpServer> {
@@ -44,11 +47,24 @@ class HealthServer(
 
         router.route().failureHandler { context ->
             val status = context.statusCode().takeIf { it in 400..599 } ?: 500
-            val code = if (status >= 500) "INTERNAL_ERROR" else "REQUEST_FAILED"
-            val message = if (status >= 500) "服务暂时不可用" else "请求无法处理"
+            val traceId = UUID.randomUUID().toString()
+            val code = when (status) {
+                400 -> "BAD_REQUEST"
+                401 -> "AUTHENTICATION_REQUIRED"
+                403 -> "FORBIDDEN"
+                404 -> "NOT_FOUND"
+                409 -> "CONFLICT"
+                422 -> "VALIDATION_FAILED"
+                else -> "INTERNAL_ERROR"
+            }
+            val message = context.failure()?.message ?: "HTTP request failed"
+            val userMessage = if (status >= 500) "服务暂时不可用，请稍后重试" else "请求无法处理，请检查请求内容"
+            if (status >= 500) logger.log(System.Logger.Level.ERROR,
+                "Unhandled HTTP failure code=$code traceId=$traceId path=${context.request().path()}", context.failure())
             context.response().setStatusCode(status)
                 .putHeader("content-type", "application/json; charset=utf-8")
-                .end(JsonObject().put("error", JsonObject().put("code", code).put("message", message)).encode())
+                .putHeader("cache-control", "no-store")
+                .end(JsonObject.mapFrom(ApiErrorContract.envelope(code, message, userMessage, traceId, status >= 500)).encode())
         }
         router.get("/health/live").handler { context ->
             context.response().putHeader("content-type", "application/json; charset=utf-8")

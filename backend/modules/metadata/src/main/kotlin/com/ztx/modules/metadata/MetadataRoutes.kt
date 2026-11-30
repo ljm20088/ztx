@@ -1,5 +1,6 @@
 package com.ztx.modules.metadata
 
+import com.ztx.platform.common.ApiErrorContract
 import com.ztx.modules.iam.TENANT_CONTEXT_KEY
 import com.ztx.modules.iam.TenantPrincipal
 import io.vertx.core.Future
@@ -302,8 +303,10 @@ class MetadataRoutes(private val schemaMigrations: SchemaMigrationService = Sche
             .joinToString("") { "%02x".format(it) }
 
     private fun validationFailure(context: RoutingContext, diagnostics: List<MetadataDiagnostic>) {
-        send(context, JsonObject().put("error", JsonObject().put("code", "METADATA_VALIDATION_FAILED")
-            .put("message", "元数据定义校验失败").put("diagnostics", JsonArray(diagnostics.map { it.toJson() }))), 422)
+        send(context, JsonObject.mapFrom(ApiErrorContract.envelope(
+            "METADATA_VALIDATION_FAILED", "Metadata definition validation failed", "元数据定义校验失败",
+            UUID.randomUUID().toString(), false, JsonArray(diagnostics.map { it.toJson() })
+        )), 422)
     }
 
     private fun send(context: RoutingContext, json: JsonObject, status: Int = 200) {
@@ -315,18 +318,16 @@ class MetadataRoutes(private val schemaMigrations: SchemaMigrationService = Sche
     private fun failWithTrace(context: RoutingContext, status: Int, code: String, userMessage: String, cause: Throwable) {
         val traceId = UUID.randomUUID().toString()
         logger.log(System.Logger.Level.ERROR, "Metadata API failure code=$code traceId=$traceId path=${context.request().path()}", cause)
-        send(context, JsonObject().put("error", JsonObject()
-            .put("code", code)
-            .put("message", userMessage)
-            .put("userMessage", userMessage)
-            .put("traceId", traceId)
-            .put("retryable", status == 503)), status)
+        send(context, JsonObject.mapFrom(ApiErrorContract.envelope(code, cause.message ?: userMessage,
+            userMessage, traceId, status == 503)), status)
     }
 
     private fun fail(context: RoutingContext, status: Int, message: String) {
-        send(context, JsonObject().put("error", JsonObject()
-            .put("code", "METADATA_REQUEST_FAILED").put("message", message)
-            .put("userMessage", message).put("retryable", status == 503)), status)
+        val traceId = UUID.randomUUID().toString()
+        send(context, JsonObject.mapFrom(ApiErrorContract.envelope(
+            when (status) { 400 -> "BAD_REQUEST"; 401 -> "AUTHENTICATION_REQUIRED"; 403 -> "FORBIDDEN"; 404 -> "NOT_FOUND"; 409 -> "CONFLICT"; 422 -> "VALIDATION_FAILED"; 503 -> "SERVICE_UNAVAILABLE"; else -> "METADATA_REQUEST_FAILED" },
+            message, message, traceId, status >= 500
+        )), status)
     }
 
     private data class MetadataWriteResult(val id: UUID, val version: Int, val checksum: String)
