@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { ZAlert, ZButton, ZFormField, ZInput } from '@ztx/ui'
 import { useWorkspaceStore } from '../stores/workspace'
+import { requestJson, formatApiError } from '../api'
 
 type Field = {
   name: string; label?: string; type: string; required?: boolean; readOnly?: boolean
@@ -63,14 +64,11 @@ const fields = computed(() => {
 const docstatus = computed(() => Number(document.docstatus ?? 0))
 
 async function request<T>(path: string, method = 'GET', payload?: unknown): Promise<T> {
-  const response = await fetch(path, {
-    method, credentials: 'include',
+  return requestJson<T>(path, {
+    method,
     headers: payload ? { 'content-type': 'application/json' } : undefined,
     body: payload ? JSON.stringify(payload) : undefined,
   })
-  const data = await response.json().catch(() => null)
-  if (!response.ok) throw new Error(data?.error?.message ?? '请求失败')
-  return data as T
 }
 
 function initializeDefaults() {
@@ -123,7 +121,7 @@ async function load() {
     savedSnapshot.value = currentSnapshot.value
   } catch (cause) {
     if (isCurrentFormRequest(identity)) {
-      error.value = cause instanceof Error ? cause.message : '加载单据失败'
+      error.value = formatApiError(cause)
     }
   } finally {
     if (isCurrentFormRequest(identity)) busy.value = false
@@ -159,7 +157,7 @@ async function loadDeferredField(field: Field) {
     // 请求开始时表单干净，且加载期间控件被 busy 禁用；加载结果应纳入当前已保存快照。
     if (!wasDirty) savedSnapshot.value = currentSnapshot.value
   } catch (cause) {
-    if (isCurrentRequest()) error.value = cause instanceof Error ? cause.message : '加载字段失败'
+    if (isCurrentRequest()) error.value = formatApiError(cause)
   } finally {
     if (isCurrentRequest()) {
       const next = new Set(loadingDeferredFields.value)

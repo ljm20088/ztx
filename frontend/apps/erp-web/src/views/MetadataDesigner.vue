@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ZAlert, ZButton, ZFormField, ZInput } from '@ztx/ui'
+import { requestJson, formatApiError } from '../api'
 
 type FieldType = 'string'|'text'|'uuid'|'date'|'datetime'|'time'|'decimal'|'integer'|'boolean'|'reference'|'select'|'money'|'json'|'table'
 type MetadataField = {
@@ -107,7 +108,7 @@ async function openDefinition(doctype: string) {
     version.value = data.version
     status.value = data.status
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '读取元数据失败'
+    error.value = formatApiError(cause)
   } finally {
     busy.value = false
   }
@@ -219,7 +220,7 @@ async function save() {
     message.value = '草稿已保存'
     await loadList()
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '保存失败'
+    error.value = formatApiError(cause)
   } finally {
     busy.value = false
   }
@@ -244,7 +245,7 @@ async function validate() {
     message.value = data.valid ? '元数据校验通过并已发布' : '发现需要修正的问题'
     await loadList()
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '校验失败'
+    error.value = formatApiError(cause)
   } finally {
     busy.value = false
   }
@@ -266,13 +267,13 @@ async function copyVersion() {
     await loadList()
     await openDefinition(selectedDoctype.value)
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '复制版本失败'
+    error.value = formatApiError(cause)
   } finally {
     busy.value = false
   }
 }
 
-onMounted(() => { void loadList().catch(cause => { error.value = cause instanceof Error ? cause.message : '读取定义列表失败' }) })
+onMounted(() => { void loadList().catch(cause => { error.value = formatApiError(cause) }) })
 </script>
 
 <template>

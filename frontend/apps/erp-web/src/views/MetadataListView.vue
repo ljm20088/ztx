@@ -3,6 +3,7 @@ import { computed, onActivated, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ZButton, ZDataGrid, ZIconButton } from '@ztx/ui'
 import { ArrowUpDown, Download, Filter, MoreHorizontal, Plus, RefreshCw } from 'lucide-vue-next'
+import { requestJson, formatApiError } from '../api'
 
 type Field = { name: string; label?: string; type: string }
 type Definition = { doctype: string; fields: Field[]; list?: { columns?: string[]; filters?: Array<string | { field: string }>; sort?: Array<string | { field: string }>; search?: string[] } }
@@ -98,7 +99,7 @@ async function load() {
     rows.value = result.items
     total.value = result.total
   } catch (cause) {
-    if (isCurrentRequest()) error.value = cause instanceof Error ? cause.message : '加载列表失败'
+    if (isCurrentRequest()) error.value = formatApiError(cause)
   } finally {
     if (isCurrentRequest()) busy.value = false
   }
