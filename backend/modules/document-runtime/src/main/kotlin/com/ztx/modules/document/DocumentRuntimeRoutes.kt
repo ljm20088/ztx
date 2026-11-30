@@ -1,5 +1,7 @@
 package com.ztx.modules.document
 
+import com.ztx.platform.common.ApiErrorContract
+
 import com.ztx.modules.iam.TENANT_CONTEXT_KEY
 import com.ztx.modules.iam.TenantPrincipal
 import io.vertx.core.Future
@@ -95,7 +97,7 @@ class DocumentRuntimeRoutes(private val dbProvider: DbProvider) {
         val doctype = context.pathParam("doctype")
         dbProvider.transaction(principal) { db -> db.definition(doctype) }
             .onSuccess { send(context, JsonObject().put("doctype", doctype).put("definition", it)) }
-            .onFailure { fail(context, status(it), it.message ?: "读取运行时元数据失败") }
+            .onFailure { fail(context, status(it), it.message ?: "读取运行时元数据失败", it) }
     }
 
     private fun documentJson(document: DynamicDocument): JsonObject =
@@ -123,10 +125,15 @@ class DocumentRuntimeRoutes(private val dbProvider: DbProvider) {
         else -> 500
     }
 
-    private fun fail(context: RoutingContext, status: Int, message: String) {
+    private fun fail(context: RoutingContext, status: Int, message: String, cause: Throwable? = null) {
         if (context.response().ended()) return
+        val traceId = java.util.UUID.randomUUID().toString()
+        val code = when (status) { 400 -> "BAD_REQUEST"; 401 -> "AUTHENTICATION_REQUIRED"; 403 -> "FORBIDDEN"; 409 -> "CONFLICT"; 422 -> "VALIDATION_FAILED"; else -> "DOCUMENT_REQUEST_FAILED" }
+        val userMessage = if (status >= 500) "单据服务暂时不可用，请稍后重试" else message
+        if (status >= 500) System.getLogger(DocumentRuntimeRoutes::class.java.name).log(
+            System.Logger.Level.ERROR, "Document runtime failure code=$code traceId=$traceId", cause)
         context.response().setStatusCode(status).putHeader("cache-control", "no-store")
             .putHeader("content-type", "application/json; charset=utf-8")
-            .end(JsonObject().put("error", JsonObject().put("code", "DOCUMENT_REJECTED").put("message", message)).encode())
+            .end(JsonObject.mapFrom(ApiErrorContract.envelope(code, message, userMessage, traceId, status >= 500)).encode())
     }
 }
