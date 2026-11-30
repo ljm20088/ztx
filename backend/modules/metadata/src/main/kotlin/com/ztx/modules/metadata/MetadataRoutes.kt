@@ -12,14 +12,13 @@ import io.vertx.sqlclient.SqlConnection
 import io.vertx.sqlclient.Tuple
 import java.security.MessageDigest
 import java.util.UUID
-import org.slf4j.LoggerFactory
 
 /**
  * 租户元数据管理 API。租户身份来自全局认证守卫，不接受请求体中的租户或数据库标识。
  * 平台级元数据不通过租户数据库 API 暴露；租户接口始终限定 scope=TENANT。
  */
 class MetadataRoutes(private val schemaMigrations: SchemaMigrationService = SchemaMigrationService()) {
-    private val logger = LoggerFactory.getLogger(MetadataRoutes::class.java)
+    private val logger = System.getLogger(MetadataRoutes::class.java.name)
     fun register(router: Router) {
         router.route("/api/v1/tenant/metadata/*").handler(BodyHandler.create().setBodyLimit(512 * 1024))
         router.get("/api/v1/tenant/metadata/doctypes").handler(::list)
@@ -315,7 +314,7 @@ class MetadataRoutes(private val schemaMigrations: SchemaMigrationService = Sche
 
     private fun failWithTrace(context: RoutingContext, status: Int, code: String, userMessage: String, cause: Throwable) {
         val traceId = UUID.randomUUID().toString()
-        logger.error("Metadata API failure code={} traceId={} path={}", code, traceId, context.request().path(), cause)
+        logger.log(System.Logger.Level.ERROR, "Metadata API failure code=$code traceId=$traceId path=${context.request().path()}", cause)
         send(context, JsonObject().put("error", JsonObject()
             .put("code", code)
             .put("message", userMessage)
