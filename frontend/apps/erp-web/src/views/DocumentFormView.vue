@@ -19,6 +19,7 @@ const jsonText = reactive<Record<string, string>>({})
 const loadedDeferredFields = ref<Set<string>>(new Set())
 const loadingDeferredFields = ref<Set<string>>(new Set())
 const busy = ref(false)
+const writePending = ref(false)
 const error = ref('')
 const message = ref('')
 const savedSnapshot = ref('')
@@ -36,14 +37,22 @@ function restoreSnapshot() {
   Object.assign(jsonText, snapshot.jsonText)
 }
 
-onBeforeRouteLeave(() => {
+function protectFormNavigation() {
+  // 写请求一旦发出便无法通过前端导航取消；必须等待服务端结果，避免“放弃修改”但后台实际已保存。
+  if (writePending.value) {
+    window.alert('单据操作正在提交，请等待操作完成后再切换页面。')
+    return false
+  }
   // Given 用户编辑了单据但尚未保存，When 切换工作区标签或离开表单，Then 必须明确确认而不能静默丢弃。
   if (!isDirty.value) return true
   if (!window.confirm('当前单据有未保存的修改，确定放弃这些修改吗？')) return false
   restoreSnapshot()
   workspace.setDirty(route.path, false)
   return true
-})
+}
+onBeforeRouteLeave(protectFormNavigation)
+// Vue Router 会复用同一表单组件实例切换不同单据 ID；此时不会触发 leave guard。
+onBeforeRouteUpdate(protectFormNavigation)
 const doctype = computed(() => String(route.params.doctype ?? ''))
 const documentId = computed(() => route.params.id ? String(route.params.id) : '')
 const fields = computed(() => {
@@ -212,6 +221,7 @@ async function save() {
   const requestedDoctype = identity.doctype
   const requestedDocumentId = identity.documentId
   busy.value = true
+  writePending.value = true
   error.value = ''
   message.value = ''
   try {
@@ -241,6 +251,7 @@ async function save() {
   } catch (cause) {
     if (isCurrentFormRequest(identity)) error.value = cause instanceof Error ? cause.message : '保存失败'
   } finally {
+    writePending.value = false
     if (isCurrentFormRequest(identity)) busy.value = false
   }
 }
@@ -250,6 +261,7 @@ async function runAction(action: 'submit' | 'cancel' | 'void') {
   const identity = captureFormRequest()
   const version = document.version
   busy.value = true
+  writePending.value = true
   error.value = ''
   try {
     const result = await request<DocumentData>(
@@ -264,6 +276,7 @@ async function runAction(action: 'submit' | 'cancel' | 'void') {
   } catch (cause) {
     if (isCurrentFormRequest(identity)) error.value = cause instanceof Error ? cause.message : '单据动作执行失败'
   } finally {
+    writePending.value = false
     if (isCurrentFormRequest(identity)) busy.value = false
   }
 }
